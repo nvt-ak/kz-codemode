@@ -1,0 +1,191 @@
+import { getQuickJS } from "quickjs-emscripten";
+import readline from "readline";
+
+async function main() {
+  const QJS = await getQuickJS();
+  const runtime = QJS.newRuntime();
+
+  // Read initial configuration from stdin (first line)
+  const rl = readline.createInterface({
+    input: process.stdin,
+    output: process.stdout,
+    terminal: false,
+  });
+
+  let config = null;
+  let script = "";
+
+  const pendingCalls = new Map();
+
+  rl.on("line", (line) => {
+    if (!config) {
+      try {
+        config = JSON.parse(line);
+        script = config.script || "";
+      } catch (err) {
+        console.log(
+          JSON.stringify({
+            success: false,
+            error: { code: "MALFORMED_IPC", message: err.message },
+          }),
+        );
+        process.exit(1);
+      }
+    } else {
+      // Subsequent lines from stdin are responses from host for MCP calls
+      try {
+        const msg = JSON.parse(line);
+        if (msg.callId && pendingCalls.has(msg.callId)) {
+          const { promise, vm: context } = pendingCalls.get(msg.callId);
+          pendingCalls.delete(msg.callId);
+          if (msg.success) {
+            try {
+              const jsonStr = JSON.stringify(
+                msg.result !== undefined ? msg.result : null,
+              );
+              const evalRes = context.evalCode(
+                `JSON.parse(${JSON.stringify(jsonStr)})`,
+              );
+              const valHandle = context.unwrapResult(evalRes);
+              promise.resolve(valHandle);
+              valHandle.dispose();
+            } catch (err) {
+              const errHandle = context.newString(err.message);
+              promise.reject(errHandle);
+              errHandle.dispose();
+            }
+          } else {
+            const errHandle = context.newString(
+              msg.error?.message || "Tool error",
+            );
+            promise.reject(errHandle);
+            errHandle.dispose();
+          }
+          promise.settled.then(() => {
+            try {
+              runtime.executePendingJobs();
+            } catch {}
+          });
+        }
+      } catch (err) {
+        // ignore malformed response line or log
+      }
+    }
+  });
+
+  // Wait until config is received
+  while (!config) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+
+  const executionId = config.executionId || "exec-default";
+  const memoryLimitBytes = config.memoryLimitBytes || 64 * 1024 * 1024;
+  const timeoutMs = config.timeoutMs || 10000;
+
+  runtime.setMemoryLimit(memoryLimitBytes);
+
+  let timedOut = false;
+  const startTime = Date.now();
+  runtime.setInterruptHandler(() => {
+    if (timedOut || Date.now() - startTime > timeoutMs) {
+      timedOut = true;
+      return true;
+    }
+    return false;
+  });
+
+  // QuickJS promise and job execution loop
+  const jobInterval = setInterval(() => {
+    try {
+      runtime.executePendingJobs();
+    } catch {}
+  }, 5);
+
+  const vm = runtime.newContext();
+
+  // Expose mcp.call bridge as async function returning a QuickJS promise
+  const mcpObj = vm.newObject();
+  const callFn = vm.newFunction(
+    "call",
+    (serverHandle, toolHandle, argsHandle) => {
+      if (pendingCalls.size >= 64) {
+        const p = vm.newPromise();
+        const errHandle = vm.newString(
+          "Too many concurrent pending calls (max 64)",
+        );
+        p.reject(errHandle);
+        errHandle.dispose();
+        p.settled.then(() => {
+          try {
+            runtime.executePendingJobs();
+          } catch {}
+        });
+        return p.handle;
+      }
+
+      const server = vm.getString(serverHandle);
+      const tool = vm.getString(toolHandle);
+      const argsJson = vm.dump(argsHandle);
+
+      const promise = vm.newPromise();
+      const callId = "call-" + Math.random().toString(36).substring(2, 9);
+      pendingCalls.set(callId, { promise, vm });
+
+      const req = {
+        type: "call",
+        executionId,
+        callId,
+        server,
+        tool,
+        arguments: argsJson,
+      };
+      process.stdout.write(JSON.stringify(req) + "\n");
+
+      return promise.handle;
+    },
+  );
+
+  vm.setProp(mcpObj, "call", callFn);
+  callFn.dispose();
+  vm.setProp(vm.global, "mcp", mcpObj);
+  mcpObj.dispose();
+
+  try {
+    const wrappedScript = `(async () => { ${script} })()`;
+    const evalResult = vm.evalCode(wrappedScript);
+    const promiseHandle = vm.unwrapResult(evalResult);
+
+    const resolvedResult = await vm.resolvePromise(promiseHandle);
+
+    const resolvedHandle = vm.unwrapResult(resolvedResult);
+    const finalResult = vm.dump(resolvedHandle);
+    resolvedHandle.dispose();
+
+    console.log(JSON.stringify({ success: true, result: finalResult }));
+  } catch (err) {
+    console.log(
+      JSON.stringify({
+        success: false,
+        error: { code: "TOOL_ERROR", message: err.message },
+      }),
+    );
+  } finally {
+    clearInterval(jobInterval);
+    try {
+      runtime.executePendingJobs();
+    } catch {}
+    vm.dispose();
+    runtime.dispose();
+    process.exit(0);
+  }
+}
+
+main().catch((err) => {
+  console.log(
+    JSON.stringify({
+      success: false,
+      error: { code: "UNKNOWN", message: err.message },
+    }),
+  );
+  process.exit(1);
+});

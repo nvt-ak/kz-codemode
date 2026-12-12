@@ -1,7 +1,15 @@
-import { ExecutionError, type ExecutionId, type ExecutionStatus, type Quotas, type TruncationMarker, type CallId, type SerializedError } from './types.js';
+import {
+  ExecutionError,
+  type ExecutionId,
+  type ExecutionStatus,
+  type Quotas,
+  type TruncationMarker,
+  type CallId,
+  type SerializedError,
+} from "./types.js";
 
 export class ExecutionStateManager {
-  private status: ExecutionStatus = 'succeeded';
+  private status: ExecutionStatus = "succeeded";
   private callsCount = 0;
   private activeConcurrency = 0;
   private aggregateBytes = 0;
@@ -14,7 +22,7 @@ export class ExecutionStateManager {
 
   constructor(
     public readonly id: ExecutionId,
-    private readonly quotasSpec: Quotas = {}
+    private readonly quotasSpec: Quotas = {},
   ) {}
 
   get quotas(): Quotas {
@@ -44,16 +52,36 @@ export class ExecutionStateManager {
 
   admitCall(): { callId: CallId } {
     if (this.terminal) {
-      const code = this.status === 'cancelled' ? 'CANCELLED' : this.status === 'timed_out' ? 'TIMEOUT' : 'QUOTA_EXCEEDED';
-      throw new ExecutionError(code, `Admission closed due to execution status: ${this.status}`);
+      const code =
+        this.status === "cancelled"
+          ? "CANCELLED"
+          : this.status === "timed_out"
+            ? "TIMEOUT"
+            : "QUOTA_EXCEEDED";
+      throw new ExecutionError(
+        code,
+        `Admission closed due to execution status: ${this.status}`,
+      );
     }
 
-    if (this.quotasSpec.maxCalls !== undefined && this.callsCount >= this.quotasSpec.maxCalls) {
-      throw new ExecutionError('QUOTA_EXCEEDED', `Max calls quota exceeded: ${this.callsCount} >= ${this.quotasSpec.maxCalls}`);
+    if (
+      this.quotasSpec.maxCalls !== undefined &&
+      this.callsCount >= this.quotasSpec.maxCalls
+    ) {
+      throw new ExecutionError(
+        "QUOTA_EXCEEDED",
+        `Max calls quota exceeded: ${this.callsCount} >= ${this.quotasSpec.maxCalls}`,
+      );
     }
 
-    if (this.quotasSpec.maxConcurrency !== undefined && this.activeConcurrency >= this.quotasSpec.maxConcurrency) {
-      throw new ExecutionError('QUOTA_EXCEEDED', `Max concurrency quota exceeded: ${this.activeConcurrency} >= ${this.quotasSpec.maxConcurrency}`);
+    if (
+      this.quotasSpec.maxConcurrency !== undefined &&
+      this.activeConcurrency >= this.quotasSpec.maxConcurrency
+    ) {
+      throw new ExecutionError(
+        "QUOTA_EXCEEDED",
+        `Max concurrency quota exceeded: ${this.activeConcurrency} >= ${this.quotasSpec.maxConcurrency}`,
+      );
     }
 
     this.callsCount++;
@@ -63,12 +91,24 @@ export class ExecutionStateManager {
     return { callId };
   }
 
-  completeCall(callId: CallId, outputBytes: number, truncation?: TruncationMarker): void {
+  completeCall(
+    callId: CallId,
+    outputBytes: number,
+    truncation?: TruncationMarker,
+  ): void {
     if (this.completedCalls.has(callId)) {
-      throw new ExecutionError('QUOTA_EXCEEDED', `Duplicate completion for callId: ${callId}`, callId);
+      throw new ExecutionError(
+        "QUOTA_EXCEEDED",
+        `Duplicate completion for callId: ${callId}`,
+        callId,
+      );
     }
     if (!this.activeCalls.has(callId)) {
-      throw new ExecutionError('UNKNOWN', `Unknown or unadmitted callId: ${callId}`, callId);
+      throw new ExecutionError(
+        "UNKNOWN",
+        `Unknown or unadmitted callId: ${callId}`,
+        callId,
+      );
     }
 
     this.activeCalls.delete(callId);
@@ -82,15 +122,18 @@ export class ExecutionStateManager {
     this.activeConcurrency = Math.max(0, this.activeConcurrency - 1);
     const newAggregate = this.aggregateBytes + outputBytes;
 
-    if (this.quotasSpec.maxAggregateBytes !== undefined && newAggregate > this.quotasSpec.maxAggregateBytes) {
+    if (
+      this.quotasSpec.maxAggregateBytes !== undefined &&
+      newAggregate > this.quotasSpec.maxAggregateBytes
+    ) {
       this.terminal = true;
-      this.status = 'failed';
+      this.status = "failed";
       this.error = {
-        code: 'QUOTA_EXCEEDED',
+        code: "QUOTA_EXCEEDED",
         message: `Max aggregate bytes quota exceeded: ${newAggregate} > ${this.quotasSpec.maxAggregateBytes}`,
         callId,
       };
-      throw new ExecutionError('QUOTA_EXCEEDED', this.error.message, callId);
+      throw new ExecutionError("QUOTA_EXCEEDED", this.error.message, callId);
     }
 
     this.aggregateBytes = newAggregate;
@@ -101,10 +144,18 @@ export class ExecutionStateManager {
 
   failCall(callId: CallId, error: SerializedError): void {
     if (this.completedCalls.has(callId)) {
-      throw new ExecutionError('QUOTA_EXCEEDED', `Duplicate failure for callId: ${callId}`, callId);
+      throw new ExecutionError(
+        "QUOTA_EXCEEDED",
+        `Duplicate failure for callId: ${callId}`,
+        callId,
+      );
     }
     if (!this.activeCalls.has(callId)) {
-      throw new ExecutionError('UNKNOWN', `Unknown or unadmitted callId: ${callId}`, callId);
+      throw new ExecutionError(
+        "UNKNOWN",
+        `Unknown or unadmitted callId: ${callId}`,
+        callId,
+      );
     }
 
     this.activeCalls.delete(callId);
@@ -116,26 +167,26 @@ export class ExecutionStateManager {
     }
     this.activeConcurrency = Math.max(0, this.activeConcurrency - 1);
     this.terminal = true;
-    this.status = 'failed';
+    this.status = "failed";
     this.error = error;
   }
 
-  cancel(reason = 'Execution cancelled'): void {
+  cancel(reason = "Execution cancelled"): void {
     if (this.terminal) return;
     this.terminal = true;
-    this.status = 'cancelled';
+    this.status = "cancelled";
     this.error = {
-      code: 'CANCELLED',
+      code: "CANCELLED",
       message: reason,
     };
   }
 
-  timeout(reason = 'Execution timed out'): void {
+  timeout(reason = "Execution timed out"): void {
     if (this.terminal) return;
     this.terminal = true;
-    this.status = 'timed_out';
+    this.status = "timed_out";
     this.error = {
-      code: 'TIMEOUT',
+      code: "TIMEOUT",
       message: reason,
     };
   }
@@ -143,19 +194,23 @@ export class ExecutionStateManager {
   validateOutputBytes(output: unknown): void {
     if (this.quotasSpec.maxOutputBytes === undefined) return;
     const serialized = JSON.stringify(output);
-    const bytes = Buffer.byteLength(serialized, 'utf8');
+    const bytes = Buffer.byteLength(serialized, "utf8");
     if (bytes > this.quotasSpec.maxOutputBytes) {
       this.terminal = true;
-      this.status = 'failed';
+      this.status = "failed";
       this.error = {
-        code: 'QUOTA_EXCEEDED',
+        code: "QUOTA_EXCEEDED",
         message: `Final output size ${bytes} bytes exceeds maxOutputBytes quota of ${this.quotasSpec.maxOutputBytes} bytes`,
       };
       throw new ExecutionError(
-        'QUOTA_EXCEEDED',
+        "QUOTA_EXCEEDED",
         this.error.message,
         undefined,
-        { code: 'OUTPUT_LIMIT', originalSize: bytes, maxOutputBytes: this.quotasSpec.maxOutputBytes }
+        {
+          code: "OUTPUT_LIMIT",
+          originalSize: bytes,
+          maxOutputBytes: this.quotasSpec.maxOutputBytes,
+        },
       );
     }
   }

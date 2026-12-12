@@ -13,7 +13,9 @@ const stdio = z
     command: z.string().min(1),
     args: z.array(z.string()).default([]),
     env: stringMap.optional(),
-    inheritEnv: z.array(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/)).optional(),
+    inheritEnv: z
+      .array(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/))
+      .optional(),
     ...timeoutFields,
   })
   .strict();
@@ -32,8 +34,14 @@ const http = z
   .strict();
 const toolIdentity = z
   .object({
-    server: z.string().min(1).refine((value) => !value.includes("*"), "Wildcards are not supported"),
-    tool: z.string().min(1).refine((value) => !value.includes("*"), "Wildcards are not supported"),
+    server: z
+      .string()
+      .min(1)
+      .refine((value) => !value.includes("*"), "Wildcards are not supported"),
+    tool: z
+      .string()
+      .min(1)
+      .refine((value) => !value.includes("*"), "Wildcards are not supported"),
   })
   .strict();
 const policy = z

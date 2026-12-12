@@ -24,6 +24,28 @@ function createTestUpstageMap(client: unknown): Map<string, UpstreamEntry> {
   return map;
 }
 
+test('tool errors are catchable and preserve a warning while allowing a later call', async () => {
+  let calls = 0;
+  const client = { async callTool() {
+    calls++;
+    return calls === 1
+      ? { isError: true, content: [{ type: 'text', text: 'optional failure' }] }
+      : { content: [{ type: 'text', text: 'ok' }] };
+  } };
+  const broker = new CapabilityBroker({
+    executionId: 'recover',
+    policy: createPolicySnapshot({ allow: [{ server: 'server-a', tool: 'tool-1' }] }),
+    upstreams: createTestUpstageMap(client),
+  });
+  const request = JSON.stringify({ executionId: 'recover', server: 'server-a', tool: 'tool-1' });
+  await assert.rejects(broker.invokeTool(request), (error: unknown) => error instanceof ExecutionError && error.code === 'TOOL_ERROR');
+  assert.equal(broker.getState().terminal, false);
+  assert.equal((await broker.invokeTool(request)).success, true);
+  const trace = broker.finalizeTrace();
+  assert.deepEqual(trace.records.map(record => record.status), ['error', 'success']);
+  assert.equal(trace.records[0].error?.code, 'TOOL_ERROR');
+});
+
 test('CapabilityBroker invokes allowed tool successfully via serialized JSON and records trace summary', async () => {
   const policy = createPolicySnapshot({
     allow: [{ server: 'server-a', tool: 'tool-1' }],
@@ -390,3 +412,32 @@ test('CapabilityBroker dispose removes abort listener from external AbortSignal 
   assert.equal(removeCalled, false);
 });
 
+
+
+test('unsafe upstream output terminates the execution', async () => {
+  const broker = new CapabilityBroker({ executionId: 'unsafe', policy: createPolicySnapshot({ allow: [{ server: 'server-a', tool: 'tool-1' }] }), upstreams: createTestUpstageMap(new MockClient({ bad: () => 1 })) });
+  await assert.rejects(broker.invokeTool(JSON.stringify({ executionId: 'unsafe', server: 'server-a', tool: 'tool-1' })));
+  assert.equal(broker.getState().terminal, true);
+});
+
+test('unexpected internal errors terminate the execution', async () => {
+  const policy = () => { throw new Error('internal failure'); };
+  const broker = new CapabilityBroker({ executionId: 'internal', policy, upstreams: createTestUpstageMap(new MockClient()) });
+  await assert.rejects(broker.invokeTool(JSON.stringify({ executionId: 'internal', server: 'server-a', tool: 'tool-1' })));
+  assert.equal(broker.getState().terminal, true);
+});
+
+
+test('recoverable error bytes count against aggregate quota and trace excludes upstream content', async () => {
+  const envelope = { isError: true, content: [{ type: 'text', text: 'secret-result' }], _meta: { token: 'secret-token' } };
+  const bytes = Buffer.byteLength(JSON.stringify(envelope));
+  const broker = new CapabilityBroker({ executionId: 'bounded-errors', policy: createPolicySnapshot({ allow: [{ server: 'server-a', tool: 'tool-1' }] }), upstreams: createTestUpstageMap(new MockClient(envelope)), quotas: { maxAggregateBytes: bytes } });
+  const request = JSON.stringify({ executionId: 'bounded-errors', server: 'server-a', tool: 'tool-1' });
+  await assert.rejects(broker.invokeTool(request), (e: unknown) => e instanceof ExecutionError && JSON.stringify(e.details).includes('secret-result'));
+  assert.equal(broker.getState().aggregateBytes, bytes);
+  await assert.rejects(broker.invokeTool(request), (e: unknown) => e instanceof ExecutionError && e.code === 'QUOTA_EXCEEDED');
+  assert.equal(broker.getState().terminal, true);
+  const trace = JSON.stringify(broker.finalizeTrace());
+  assert.equal(trace.includes('secret-result'), false);
+  assert.equal(trace.includes('secret-token'), false);
+});

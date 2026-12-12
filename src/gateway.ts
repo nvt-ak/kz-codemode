@@ -4,7 +4,10 @@ import {
   Client,
   StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
-import { StdioClientTransport, DEFAULT_INHERITED_ENV_VARS } from "@modelcontextprotocol/client/stdio";
+import {
+  StdioClientTransport,
+  DEFAULT_INHERITED_ENV_VARS,
+} from "@modelcontextprotocol/client/stdio";
 import { Server } from "@modelcontextprotocol/server";
 import {
   NodeStreamableHTTPServerTransport,
@@ -17,7 +20,13 @@ import { dispatchUpstream } from "./upstream.js";
 
 type Tool = Awaited<ReturnType<Client["listTools"]>>["tools"][number];
 type Limits = { idleTimeoutMs?: number; maxTotalTimeoutMs?: number };
-type Entry = { name: string; original: Tool; client: Client; server: string; limits: Limits };
+type Entry = {
+  name: string;
+  original: Tool;
+  client: Client;
+  server: string;
+  limits: Limits;
+};
 const limitsFor = (spec: Limits) => ({
   timeout: spec.idleTimeoutMs ?? 60_000,
   maxTotalTimeout: spec.maxTotalTimeoutMs ?? 300_000,
@@ -26,9 +35,14 @@ function requestDeadline(signal: AbortSignal | undefined, ms: number) {
   const deadline = AbortSignal.timeout(ms);
   return signal ? AbortSignal.any([signal, deadline]) : deadline;
 }
-function childEnvironment(spec: { inheritEnv?: string[]; env?: Record<string, string> }) {
+function childEnvironment(spec: {
+  inheritEnv?: string[];
+  env?: Record<string, string>;
+}) {
   // The SDK merges its own defaults first; undefined removes unwanted keys at spawn.
-  const env: Record<string, string | undefined> = Object.fromEntries(DEFAULT_INHERITED_ENV_VARS.map((key) => [key, undefined]));
+  const env: Record<string, string | undefined> = Object.fromEntries(
+    DEFAULT_INHERITED_ENV_VARS.map((key) => [key, undefined]),
+  );
   for (const key of ["PATH", ...(spec.inheritEnv ?? [])]) {
     const value = process.env[key];
     if (value !== undefined) env[key] = value;
@@ -46,15 +60,24 @@ export async function startGateway(input: ConfigInput, port = 20219) {
   let snapshot = createPolicySnapshot(config.policy);
   let degraded = false;
   let revision = 0;
-  const policyStatus = () => ({ state: degraded ? "degraded" : "healthy", version: snapshot.version });
-  const decision = (entry: Entry) => degraded
-    ? { allowed: false, reason: "policy_degraded", version: snapshot.version }
-    : snapshot.evaluate(entry.server, entry.original.name);
+  const policyStatus = () => ({
+    state: degraded ? "degraded" : "healthy",
+    version: snapshot.version,
+  });
+  const decision = (entry: Entry) =>
+    degraded
+      ? { allowed: false, reason: "policy_degraded", version: snapshot.version }
+      : snapshot.evaluate(entry.server, entry.original.name);
   async function reloadPolicy(load: () => Promise<unknown>) {
     const current = ++revision;
     try {
-      const candidate = createPolicySnapshot(configSchema.parse(await load()).policy);
-      if (current === revision) { snapshot = candidate; degraded = false; }
+      const candidate = createPolicySnapshot(
+        configSchema.parse(await load()).policy,
+      );
+      if (current === revision) {
+        snapshot = candidate;
+        degraded = false;
+      }
     } catch {
       if (current === revision) degraded = true;
     }
@@ -77,7 +100,14 @@ export async function startGateway(input: ConfigInput, port = 20219) {
           throw new Error("Upstream pagination limit exceeded");
         const page = await source.client.listTools(
           cursor ? { cursor } : undefined,
-          { cacheMode: "bypass", ...limitsFor(source.limits), signal: requestDeadline(undefined, limitsFor(source.limits).maxTotalTimeout) },
+          {
+            cacheMode: "bypass",
+            ...limitsFor(source.limits),
+            signal: requestDeadline(
+              undefined,
+              limitsFor(source.limits).maxTotalTimeout,
+            ),
+          },
         );
         for (const original of page.tools) {
           const name = publicName(source.name, original.name);
@@ -127,7 +157,14 @@ export async function startGateway(input: ConfigInput, port = 20219) {
               requestInit: { headers: spec.headers },
             });
       await client.connect(transport);
-      sources.push({ name, client, limits: { idleTimeoutMs: spec.idleTimeoutMs, maxTotalTimeoutMs: spec.maxTotalTimeoutMs } });
+      sources.push({
+        name,
+        client,
+        limits: {
+          idleTimeoutMs: spec.idleTimeoutMs,
+          maxTotalTimeoutMs: spec.maxTotalTimeoutMs,
+        },
+      });
       client.setNotificationHandler("notifications/tools/list_changed", () => {
         refreshRequested = true;
         if (!refreshing) {
@@ -250,7 +287,9 @@ export async function startGateway(input: ConfigInput, port = 20219) {
               },
               isExecutionMode: false,
             });
-            return res.result as unknown as Awaited<ReturnType<Client["callTool"]>>;
+            return res.result as unknown as Awaited<
+              ReturnType<Client["callTool"]>
+            >;
           } catch {
             throw new Error("Upstream tool call failed");
           }

@@ -36,9 +36,11 @@ async function main(args: string[]) {
     console.log(`Listening on http://127.0.0.1:${port}/mcp`);
     console.log("Policy status", gateway.policyStatus());
     const reload = () => {
-      void gateway.reloadPolicy(() => loadConfig(input)).then((status) => {
-        console.log("Policy status", status);
-      });
+      void gateway
+        .reloadPolicy(() => loadConfig(input))
+        .then((status) => {
+          console.log("Policy status", status);
+        });
     };
     process.on("SIGHUP", reload);
     for (const signal of ["SIGINT", "SIGTERM"] as const)

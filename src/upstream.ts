@@ -1,5 +1,5 @@
 import { Client } from '@modelcontextprotocol/client';
-import { ExecutionError } from './execution/types.js';
+import { ExecutionError, McpToolResultError } from './execution/types.js';
 import type { Quotas, TruncationMarker } from './execution/types.js';
 import { validateSafeData } from './execution/broker.js';
 
@@ -111,12 +111,7 @@ export async function dispatchUpstream(options: UpstreamOptions): Promise<Upstre
       _meta: resObj._meta,
     };
     if (isExecutionMode) {
-      throw new ExecutionError(
-        'TOOL_ERROR',
-        `Upstream tool reported isError: true`,
-        undefined,
-        boundEnvelope
-      );
+      throw new McpToolResultError(boundEnvelope, responseBytes);
     }
   }
 

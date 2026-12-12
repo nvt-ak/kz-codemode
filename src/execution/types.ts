@@ -2,20 +2,21 @@ export type ExecutionId = string;
 export type CallId = string;
 
 export type ExecutionStatus =
-  | 'succeeded'
-  | 'failed'
-  | 'blocked'
-  | 'timed_out'
-  | 'cancelled';
+  | "succeeded"
+  | "failed"
+  | "blocked"
+  | "timed_out"
+  | "cancelled";
 
 export type ErrorCode =
-  | 'TRANSPORT_ERROR'
-  | 'POLICY_DENIED'
-  | 'TIMEOUT'
-  | 'CANCELLED'
-  | 'TOOL_ERROR'
-  | 'QUOTA_EXCEEDED'
-  | 'UNKNOWN';
+  | "TRANSPORT_ERROR"
+  | "POLICY_DENIED"
+  | "TIMEOUT"
+  | "CANCELLED"
+  | "TOOL_ERROR"
+  | "QUOTA_EXCEEDED"
+  | "OUTPUT_LIMIT"
+  | "UNKNOWN";
 
 export type SerializedError = Readonly<{
   code: ErrorCode;
@@ -30,10 +31,10 @@ export class ExecutionError extends Error {
     public readonly code: ErrorCode,
     message: string,
     public readonly callId?: CallId,
-    public readonly details?: unknown
+    public readonly details?: unknown,
   ) {
     super(message);
-    this.name = 'ExecutionError';
+    this.name = "ExecutionError";
   }
 
   toJSON(): SerializedError {
@@ -44,6 +45,14 @@ export class ExecutionError extends Error {
       ...(this.details !== undefined ? { details: this.details } : {}),
       ...(this.stack ? { stack: this.stack } : {}),
     };
+  }
+}
+
+// Only this trusted upstream result type can be recovered by sandbox code.
+export class McpToolResultError extends ExecutionError {
+  constructor(details: unknown, public readonly outputBytes: number) {
+    super('TOOL_ERROR', 'Upstream tool reported isError: true', undefined, details);
+    this.name = 'McpToolResultError';
   }
 }
 
@@ -75,6 +84,7 @@ export type ExecutionOutput = Readonly<{
   error?: SerializedError;
   truncations: readonly TruncationMarker[];
   totalBytes: number;
+  warnings?: readonly SerializedError[];
 }>;
 
 export type ExecutionState = Readonly<{

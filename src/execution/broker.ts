@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ExecutionError, type Quotas, type TruncationMarker, type SerializedError, type ExecutionId, type CallId, type ExecutionStatus } from './types.js';
+import { ExecutionError, McpToolResultError, type Quotas, type TruncationMarker, type SerializedError, type ExecutionId, type CallId, type ExecutionStatus } from './types.js';
 import { ExecutionStateManager } from './state.js';
 import { ExecutionTraceBuilder } from './trace.js';
 import { dispatchUpstream, type UpstreamEntry } from '../upstream.js';
@@ -23,6 +23,7 @@ export type BrokerOptions = {
   maxPayloadBytes?: number;
   maxQueueSize?: number;
   signal?: AbortSignal;
+  traceBuilder?: ExecutionTraceBuilder;
 };
 
 export type BrokerCallResult = {
@@ -103,7 +104,7 @@ export class CapabilityBroker {
 
   constructor(options: BrokerOptions) {
     this.stateManager = new ExecutionStateManager(options.executionId, options.quotas);
-    this.traceBuilder = new ExecutionTraceBuilder(options.executionId, Date.now(), options.quotas);
+    this.traceBuilder = options.traceBuilder ?? new ExecutionTraceBuilder(options.executionId, Date.now(), options.quotas);
     this.upstreams = options.upstreams;
     this.policySource = options.policy;
     this.maxPayloadBytes = options.maxPayloadBytes ?? 1_048_576; // 1MB default payload limit
@@ -374,11 +375,20 @@ export class CapabilityBroker {
       }
       finalError = err instanceof ExecutionError ? err.toJSON() : { code: 'UNKNOWN', message: err instanceof Error ? err.message : String(err), callId, stack: err instanceof Error ? err.stack : undefined };
 
+      let thrown: unknown = err;
+      if (err instanceof McpToolResultError) outputBytes = err.outputBytes;
       try {
         if (!this.stateManager.isCallCompleted(callId) && this.stateManager.isCallActive(callId)) {
-          this.stateManager.failCall(callId, finalError);
+          if (!this.stateManager.getState().terminal && err instanceof McpToolResultError) {
+            this.stateManager.completeCall(callId, outputBytes);
+          } else {
+            this.stateManager.failCall(callId, finalError);
+          }
         }
-      } catch {}
+      } catch (accountingError) {
+        thrown = accountingError;
+        finalError = accountingError instanceof ExecutionError ? accountingError.toJSON() : { code: 'UNKNOWN', message: 'Call accounting failed', callId };
+      }
 
       try {
         this.traceBuilder.addRecord({
@@ -388,14 +398,17 @@ export class CapabilityBroker {
           startTime,
           durationMs: Date.now() - startTime,
           status: status === 'blocked' ? 'blocked' : status === 'timed_out' ? 'timed_out' : status === 'cancelled' ? 'cancelled' : 'error',
-          error: finalError,
+          error: { code: finalError.code, message: finalError.message, callId },
           outputBytes,
-          rawEnvelopeSummary: { policyVersion: this.getCurrentPolicy().version },
         });
-      } catch {}
+      } catch (traceError) {
+        const traceFailure = traceError instanceof ExecutionError ? traceError : new ExecutionError('UNKNOWN', 'Trace recording failed', callId);
+        if (!this.stateManager.getState().terminal) this.stateManager.failCall(callId, traceFailure.toJSON());
+        thrown = traceFailure;
+      }
 
       this.processQueue();
-      throw err;
+      throw thrown;
     }
   }
 
