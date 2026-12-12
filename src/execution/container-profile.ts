@@ -21,6 +21,8 @@ export const securityArgs = (memoryMb: number): string[] => [
   "64",
   "--memory",
   `${memoryMb}m`,
+  "--memory-swap",
+  `${memoryMb}m`,
   "--cpus",
   "1.0",
 ];

@@ -20,7 +20,7 @@ Chỉ đánh dấu `[x]` khi có evidence; mục không áp dụng phải ghi l�
 | T02 | [Atomic reload và native enforcement](T02-policy-reload-native.md) | T01 | verified |
 | T03 | [Execution contract và shared upstream dispatch](T03-execution-contract.md) | T02 | verified |
 | T04 | [Trusted broker, quotas và cancellation](T04-capability-broker.md) | T03 | verified |
-| T05 | [Containerized QuickJS runner](T05-container-runtime.md) | T04 | implemented |
+| T05 | [Containerized QuickJS runner](T05-container-runtime.md) | T04 | verified |
 | T06 | [Isolation verification gate](T06-isolation-gate.md) | T05 | todo |
 | T07 | [Execute API, preflight và permission workflow](T07-execute-interface.md) | T02, T04, T06 | todo |
 | T08 | [Claude Code và Codex compatibility](T08-client-compatibility.md) | T07 | todo |

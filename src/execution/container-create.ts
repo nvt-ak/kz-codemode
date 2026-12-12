@@ -114,22 +114,37 @@ export async function createOwnedContainer(
       () => undefined,
     );
     if (inspection?.code === 0) {
-      const parsed: unknown = JSON.parse(inspection.stdout);
-      const entry = Array.isArray(parsed) ? parsed[0] : parsed;
-      const obj = entry as {
-        Id?: unknown;
-        Name?: unknown;
-        Config?: { Labels?: Record<string, string> };
-      };
-      if (
-        typeof obj.Id !== "string" ||
-        !/^[a-f0-9]{64}$/.test(obj.Id) ||
-        obj.Name !== `/${name}` ||
-        obj.Config?.Labels?.["kz-codemode.owner"] !== token ||
-        obj.Config?.Labels?.["kz-codemode.sandbox"] !== "true"
-      )
-        throw new Error("Container ownership mismatch");
-      return { id: obj.Id };
+      let obj:
+        | {
+            Id?: unknown;
+            Name?: unknown;
+            Config?: { Labels?: Record<string, string> };
+          }
+        | undefined;
+      try {
+        const parsed: unknown = JSON.parse(inspection.stdout);
+        const entry = Array.isArray(parsed) ? parsed[0] : parsed;
+        if (entry && typeof entry === "object") {
+          obj = entry as {
+            Id?: unknown;
+            Name?: unknown;
+            Config?: { Labels?: Record<string, string> };
+          };
+        }
+      } catch {
+        obj = undefined;
+      }
+      if (obj) {
+        if (
+          typeof obj.Id !== "string" ||
+          !/^[a-f0-9]{64}$/.test(obj.Id) ||
+          obj.Name !== `/${name}` ||
+          obj.Config?.Labels?.["kz-codemode.owner"] !== token ||
+          obj.Config?.Labels?.["kz-codemode.sandbox"] !== "true"
+        )
+          throw new Error("Container ownership mismatch");
+        return { id: obj.Id };
+      }
     }
     if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 100));
   }

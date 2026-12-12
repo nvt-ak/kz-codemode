@@ -57,7 +57,7 @@ realTest(
     assert.equal(result.trace.records[0].error?.code, "TOOL_ERROR");
     assert.equal(JSON.stringify(result.trace).includes("private-error"), false);
     assert.equal(JSON.stringify(result.trace).includes("private-token"), false);
-    assert.equal((result.output as any).warnings?.length, 1);
+    assert.equal(result.output.warnings?.length, 1);
   },
 );
 

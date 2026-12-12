@@ -2,6 +2,7 @@ import { CapabilityBroker } from "./broker.js";
 import { ExecutionStateManager } from "./state.js";
 import { ExecutionTraceBuilder } from "./trace.js";
 import { runInContainer } from "./container.js";
+import type { ContainerRuntime } from "./container-runtime.js";
 import { ExecutionError } from "./types.js";
 import type { ExecutionId, ExecutionOutput, Quotas } from "./types.js";
 import type { PolicySnapshot } from "../policy.js";
@@ -19,6 +20,7 @@ export type CodeExecutionOptions = Readonly<{
   image: string;
   expectedImageId?: string;
   maxPendingCalls?: number;
+  runtime?: ContainerRuntime;
   signal?: AbortSignal;
 }>;
 
@@ -53,6 +55,7 @@ export async function executeCode(options: CodeExecutionOptions): Promise<{
     image: options.image,
     expectedImageId: options.expectedImageId,
     maxPendingCalls: options.maxPendingCalls,
+    runtime: options.runtime,
     timeoutMs: options.timeoutMs,
     memoryLimitBytes: options.memoryLimitBytes,
     signal: options.signal,
@@ -101,14 +104,12 @@ export async function executeCode(options: CodeExecutionOptions): Promise<{
       stateManager.validateOutputBytes(output.result);
     } catch (err: unknown) {
       const serializedErr =
-        typeof (err as any)?.toJSON === "function"
-          ? (err as any).toJSON()
-          : err instanceof ExecutionError
-            ? err.toJSON()
-            : {
-                code: "QUOTA_EXCEEDED",
-                message: err instanceof Error ? err.message : String(err),
-              };
+        err instanceof ExecutionError
+          ? err.toJSON()
+          : {
+              code: "QUOTA_EXCEEDED" as const,
+              message: err instanceof Error ? err.message : String(err),
+            };
       output = {
         ...output,
         status: "failed",
@@ -125,7 +126,7 @@ export async function executeCode(options: CodeExecutionOptions): Promise<{
     .map((r) => r.error!);
 
   if (warnings.length > 0) {
-    (output as any).warnings = warnings;
+    output = { ...output, warnings };
   }
   const state = stateManager.getState();
 

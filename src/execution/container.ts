@@ -5,8 +5,19 @@ import {
   type SerializedError,
   type ExecutionId,
 } from "./types.js";
-import type { BrokerRequest } from "./broker.js";
-import type { BrokerCallResult } from "./broker.js";
+import type { BrokerRequest, BrokerCallResult } from "./broker.js";
+import {
+  createOwnedContainer,
+  ContainerCleanupPending,
+} from "./container-create.js";
+import {
+  ContainerLifecycle,
+  dockerCommand,
+  type DockerCommand,
+} from "./container-lifecycle.js";
+import { resolveContainerImage } from "./container-image.js";
+import { securityArgs, probeProfile } from "./container-profile.js";
+import type { ContainerRuntime } from "./container-runtime.js";
 
 export type ContainerProfile = Readonly<{
   available: boolean;
@@ -16,9 +27,9 @@ export type ContainerProfile = Readonly<{
 
 /**
  * Probe container runtime availability.
- * Platform/profile handling: explicitly checks Docker client/daemon availability.
- * Environments without Docker daemon or where container execution lacks required
- * unprivileged capabilities fail with available: false (no silent emulation/fallback).
+ * When `image` is provided, verifies both image identity and the full hardened
+ * container profile (`probeProfile`). Without `image`, checks Docker daemon
+ * reachability via `docker info`. Fails closed without insecure fallback.
  */
 export async function probeContainerRuntime(
   image?: string,
@@ -31,7 +42,7 @@ export async function probeContainerRuntime(
     return await new Promise((resolve) => {
       const child = spawn(
         "docker",
-        ["version", "--format", "{{.Client.Version}}"],
+        ["info", "--format", "{{.ServerVersion}}"],
         {
           timeout: 3000,
           shell: false,
@@ -67,22 +78,11 @@ export async function probeContainerRuntime(
   }
 }
 
-import {
-  createOwnedContainer,
-  ContainerCleanupPending,
-} from "./container-create.js";
-import {
-  ContainerLifecycle,
-  dockerCommand,
-  type DockerCommand,
-} from "./container-lifecycle.js";
-import { resolveContainerImage } from "./container-image.js";
-import { securityArgs, probeProfile } from "./container-profile.js";
-
 export type ContainerRunOptions = Readonly<{
   dockerCommand?: DockerCommand;
   expectedImageId?: string;
   maxPendingCalls?: number;
+  runtime?: ContainerRuntime;
   executionId: ExecutionId;
   script: string;
   image?: string;
@@ -109,23 +109,42 @@ export async function runInContainer(
   const memoryMb = Math.ceil(memoryLimitBytes / (1024 * 1024));
 
   const lifecycle = new ContainerLifecycle(command);
+  const runtimeAbortController = new AbortController();
+  const effectiveSignal = options.signal
+    ? AbortSignal.any([options.signal, runtimeAbortController.signal])
+    : runtimeAbortController.signal;
+  let cleanupPromise: Promise<void> | undefined;
+  let unregisterRuntime: (() => void) | undefined;
+  let executionDone: Promise<void> | undefined;
+  if (options.runtime) {
+    unregisterRuntime = options.runtime.register({
+      signal: effectiveSignal,
+      close: async () => {
+        runtimeAbortController.abort(new Error("Container runtime closed"));
+        await executionDone;
+        await cleanupPromise;
+      },
+    });
+  }
+
   let ownedId: string;
   try {
     const image = await resolveContainerImage(
       options.image,
       options.expectedImageId,
       command,
-      { signal: options.signal },
+      { signal: effectiveSignal },
     );
     const created = await createOwnedContainer(
       image,
       ["-i", ...securityArgs(memoryMb)],
       command,
-      { signal: options.signal },
+      { signal: effectiveSignal },
     );
     ownedId = created.id;
     lifecycle.track(ownedId);
   } catch (error) {
+    unregisterRuntime?.();
     if (error instanceof ContainerCleanupPending) {
       return {
         status: "failed",
@@ -139,7 +158,7 @@ export async function runInContainer(
       };
     }
     if (
-      options.signal?.aborted ||
+      effectiveSignal.aborted ||
       (error instanceof Error &&
         (error.name === "AbortError" ||
           error.message.toLowerCase().includes("abort") ||
@@ -167,13 +186,12 @@ export async function runInContainer(
 
   const dockerArgs = ["start", "-a", "-i", ownedId];
 
-  let cleanupPromise: Promise<void> | undefined;
   const cleanupContainer = () => {
     cleanupPromise ??= lifecycle.cleanup(ownedId);
     // The final await below reports cleanup failure; prevent an interim unhandled rejection.
     void cleanupPromise.catch(() => undefined);
   };
-  const execution = await new Promise<ExecutionOutput>((resolve) => {
+  const executionPromise = new Promise<ExecutionOutput>((resolve) => {
     let child: ChildProcess;
     const spawnCommand = options.spawnFn || spawn;
     try {
@@ -181,11 +199,11 @@ export async function runInContainer(
         stdio: ["pipe", "pipe", "pipe"],
         env: { PATH: process.env.PATH, HOME: process.env.HOME || "/tmp" },
         shell: false,
-        signal: options.signal,
+        signal: effectiveSignal,
       });
     } catch (err) {
       const isCancelled =
-        options.signal?.aborted ||
+        effectiveSignal.aborted ||
         (err instanceof Error &&
           (err.name === "AbortError" ||
             err.message.toLowerCase().includes("abort") ||
@@ -203,6 +221,7 @@ export async function runInContainer(
     }
 
     let stdoutBuffer = "";
+    let stdoutTotalBytes = 0;
     let stderrBuffer = "";
     let settled = false;
     const stdin = child.stdin;
@@ -210,8 +229,8 @@ export async function runInContainer(
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      if (options.signal && abortHandler)
-        options.signal.removeEventListener("abort", abortHandler);
+      if (abortHandler)
+        effectiveSignal.removeEventListener("abort", abortHandler);
       try {
         child.kill("SIGKILL");
       } catch {}
@@ -243,8 +262,8 @@ export async function runInContainer(
     const timer = setTimeout(() => {
       if (!settled) {
         settled = true;
-        if (options.signal && abortHandler) {
-          options.signal.removeEventListener("abort", abortHandler);
+        if (abortHandler) {
+          effectiveSignal.removeEventListener("abort", abortHandler);
         }
         try {
           child.kill("SIGKILL");
@@ -263,9 +282,28 @@ export async function runInContainer(
     }, timeoutMs);
 
     let abortHandler: (() => void) | undefined;
-    if (options.signal) {
-      if (options.signal.aborted) {
+    if (effectiveSignal.aborted) {
+      settled = true;
+      clearTimeout(timer);
+      try {
+        child.kill("SIGKILL");
+      } catch {}
+      cleanupContainer();
+      resolve({
+        status: "cancelled",
+        truncations: [],
+        totalBytes: 0,
+        error: { code: "CANCELLED", message: "Execution cancelled" },
+      });
+      return;
+    }
+    abortHandler = () => {
+      if (!settled) {
+        settled = true;
         clearTimeout(timer);
+        if (abortHandler) {
+          effectiveSignal.removeEventListener("abort", abortHandler);
+        }
         try {
           child.kill("SIGKILL");
         } catch {}
@@ -276,40 +314,20 @@ export async function runInContainer(
           totalBytes: 0,
           error: { code: "CANCELLED", message: "Execution cancelled" },
         });
-        return;
       }
-      abortHandler = () => {
-        if (!settled) {
-          settled = true;
-          clearTimeout(timer);
-          if (options.signal && abortHandler) {
-            options.signal.removeEventListener("abort", abortHandler);
-          }
-          try {
-            child.kill("SIGKILL");
-          } catch {}
-          cleanupContainer();
-          resolve({
-            status: "cancelled",
-            truncations: [],
-            totalBytes: 0,
-            error: { code: "CANCELLED", message: "Execution cancelled" },
-          });
-        }
-      };
-      options.signal.addEventListener("abort", abortHandler, { once: true });
-    }
+    };
+    effectiveSignal.addEventListener("abort", abortHandler, { once: true });
 
     child.on("error", (err) => {
       if (!settled) {
         settled = true;
         clearTimeout(timer);
-        if (options.signal && abortHandler) {
-          options.signal.removeEventListener("abort", abortHandler);
+        if (abortHandler) {
+          effectiveSignal.removeEventListener("abort", abortHandler);
         }
         cleanupContainer();
         const isCancelled =
-          options.signal?.aborted ||
+          effectiveSignal.aborted ||
           err.name === "AbortError" ||
           err.message.toLowerCase().includes("abort");
         resolve({
@@ -330,8 +348,8 @@ export async function runInContainer(
         if (!settled) {
           settled = true;
           clearTimeout(timer);
-          if (options.signal && abortHandler) {
-            options.signal.removeEventListener("abort", abortHandler);
+          if (abortHandler) {
+            effectiveSignal.removeEventListener("abort", abortHandler);
           }
           try {
             child.kill("SIGKILL");
@@ -351,13 +369,15 @@ export async function runInContainer(
     });
 
     child.stdout?.on("data", (data: Buffer) => {
-      stdoutBuffer += data.toString();
-      if (stdoutBuffer.length > MAX_OUTPUT_BYTES) {
+      const chunk = data.toString();
+      stdoutTotalBytes += data.length;
+      stdoutBuffer += chunk;
+      if (stdoutTotalBytes > MAX_OUTPUT_BYTES) {
         if (!settled) {
           settled = true;
           clearTimeout(timer);
-          if (options.signal && abortHandler) {
-            options.signal.removeEventListener("abort", abortHandler);
+          if (abortHandler) {
+            effectiveSignal.removeEventListener("abort", abortHandler);
           }
           try {
             child.kill("SIGKILL");
@@ -366,7 +386,7 @@ export async function runInContainer(
           resolve({
             status: "failed",
             truncations: [],
-            totalBytes: stdoutBuffer.length,
+            totalBytes: stdoutTotalBytes,
             error: {
               code: "OUTPUT_LIMIT",
               message: "Container stdout exceeded 1MB output limit",
@@ -396,10 +416,12 @@ export async function runInContainer(
 
           if (msg.type === "call" && msg.callId && msg.server && msg.tool) {
             const req: BrokerRequest = {
-              executionId: msg.executionId || options.executionId,
+              executionId: options.executionId,
               server: msg.server,
               tool: msg.tool,
-              ...(msg.arguments ? { arguments: msg.arguments } : {}),
+              ...(msg.arguments !== undefined
+                ? { arguments: msg.arguments }
+                : {}),
             };
 
             options
@@ -435,8 +457,8 @@ export async function runInContainer(
             if (!settled) {
               settled = true;
               clearTimeout(timer);
-              if (options.signal && abortHandler) {
-                options.signal.removeEventListener("abort", abortHandler);
+              if (abortHandler) {
+                effectiveSignal.removeEventListener("abort", abortHandler);
               }
               try {
                 child.kill("SIGTERM");
@@ -448,7 +470,10 @@ export async function runInContainer(
                   status: "succeeded",
                   result: msg.result,
                   truncations: [],
-                  totalBytes: JSON.stringify(msg.result || "").length,
+                  totalBytes:
+                    msg.result !== undefined
+                      ? JSON.stringify(msg.result).length
+                      : 0,
                 });
               } else {
                 resolve({
@@ -473,15 +498,19 @@ export async function runInContainer(
       if (!settled) {
         settled = true;
         clearTimeout(timer);
-        if (options.signal && abortHandler) {
-          options.signal.removeEventListener("abort", abortHandler);
+        if (abortHandler) {
+          effectiveSignal.removeEventListener("abort", abortHandler);
         }
         cleanupContainer();
         if (code === 0) {
           resolve({
-            status: "succeeded",
+            status: "failed",
+            error: {
+              code: "TRANSPORT_ERROR",
+              message: "Container exited without a result",
+            },
             truncations: [],
-            totalBytes: stdoutBuffer.length,
+            totalBytes: stdoutTotalBytes,
           });
         } else {
           resolve({
@@ -510,21 +539,27 @@ export async function runInContainer(
 
     writeFrame(initPayload);
   });
-  cleanupContainer();
+  executionDone = executionPromise.then(() => undefined);
   try {
-    await cleanupPromise;
-    return execution;
-  } catch (error) {
-    return {
-      status: "failed",
-      truncations: execution.truncations,
-      totalBytes: execution.totalBytes,
-      error: {
-        code: "TRANSPORT_ERROR",
-        message:
-          error instanceof Error ? error.message : "Container cleanup failed",
-        details: { cleanup: "pending" },
-      },
-    };
+    const execution = await executionPromise;
+    cleanupContainer();
+    try {
+      await cleanupPromise;
+      return execution;
+    } catch (error) {
+      return {
+        status: "failed",
+        truncations: execution.truncations,
+        totalBytes: execution.totalBytes,
+        error: {
+          code: "TRANSPORT_ERROR",
+          message:
+            error instanceof Error ? error.message : "Container cleanup failed",
+          details: { cleanup: "pending" },
+        },
+      };
+    }
+  } finally {
+    unregisterRuntime?.();
   }
 }
