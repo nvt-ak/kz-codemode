@@ -32,7 +32,19 @@ async function main(args: string[]) {
     const port = Number(option("--port") ?? "20219");
     if (!Number.isInteger(port) || port < 1 || port > 65535)
       throw new Error("Invalid port");
-    const gateway = await startGateway(await loadConfig(input), port);
+    const sandboxImage = process.env.KZ_SANDBOX_IMAGE;
+    const gateway = await startGateway(
+      await loadConfig(input),
+      port,
+      sandboxImage
+        ? {
+            sandbox: {
+              image: sandboxImage,
+              expectedImageId: process.env.KZ_SANDBOX_IMAGE_ID,
+            },
+          }
+        : undefined,
+    );
     console.log(`Listening on http://127.0.0.1:${port}/mcp`);
     console.log("Policy status", gateway.policyStatus());
     const reload = () => {

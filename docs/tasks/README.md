@@ -21,8 +21,8 @@ Chỉ đánh dấu `[x]` khi có evidence; mục không áp dụng phải ghi l�
 | T03 | [Execution contract và shared upstream dispatch](T03-execution-contract.md) | T02 | verified |
 | T04 | [Trusted broker, quotas và cancellation](T04-capability-broker.md) | T03 | verified |
 | T05 | [Containerized QuickJS runner](T05-container-runtime.md) | T04 | verified |
-| T06 | [Isolation verification gate](T06-isolation-gate.md) | T05 | todo |
-| T07 | [Execute API, preflight và permission workflow](T07-execute-interface.md) | T02, T04, T06 | todo |
+| T06 | [Isolation verification gate](T06-isolation-gate.md) | T05 | verified |
+| T07 | [Execute API, preflight và permission workflow](T07-execute-interface.md) | T02, T04, T06 | in_progress |
 | T08 | [Claude Code và Codex compatibility](T08-client-compatibility.md) | T07 | todo |
 | T09 | [Correctness eval và benchmark](T09-benchmark.md) | T08 | todo |
 | T10 | [Documentation, ADR và release decision](T10-release-gates.md) | T06, T08, T09 | todo |

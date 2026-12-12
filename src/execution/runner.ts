@@ -11,6 +11,7 @@ import type { UpstreamEntry } from "../upstream.js";
 export type CodeExecutionOptions = Readonly<{
   executionId: ExecutionId;
   script: string;
+  arguments?: Record<string, unknown>;
   policy: PolicySnapshot | (() => PolicySnapshot);
   upstreams: Map<string, UpstreamEntry>;
   quotas?: Quotas;
@@ -52,6 +53,9 @@ export async function executeCode(options: CodeExecutionOptions): Promise<{
   let output = await runInContainer({
     executionId: options.executionId,
     script: options.script,
+    ...(options.arguments !== undefined
+      ? { arguments: options.arguments }
+      : {}),
     image: options.image,
     expectedImageId: options.expectedImageId,
     maxPendingCalls: options.maxPendingCalls,

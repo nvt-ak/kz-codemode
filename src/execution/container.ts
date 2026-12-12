@@ -85,6 +85,7 @@ export type ContainerRunOptions = Readonly<{
   runtime?: ContainerRuntime;
   executionId: ExecutionId;
   script: string;
+  arguments?: Record<string, unknown>;
   image?: string;
   timeoutMs?: number;
   memoryLimitBytes?: number;
@@ -414,7 +415,35 @@ export async function runInContainer(
             error?: SerializedError;
           };
 
-          if (msg.type === "call" && msg.callId && msg.server && msg.tool) {
+          if (msg.type === "call") {
+            if (
+              typeof msg.callId !== "string" ||
+              !msg.callId ||
+              typeof msg.server !== "string" ||
+              typeof msg.tool !== "string"
+            ) {
+              if (!settled) {
+                settled = true;
+                clearTimeout(timer);
+                if (abortHandler) {
+                  effectiveSignal.removeEventListener("abort", abortHandler);
+                }
+                try {
+                  child.kill("SIGKILL");
+                } catch {}
+                cleanupContainer();
+                resolve({
+                  status: "failed",
+                  truncations: [],
+                  totalBytes: stdoutTotalBytes,
+                  error: {
+                    code: "TOOL_ERROR",
+                    message: "Malformed IPC call frame from sandbox",
+                  },
+                });
+              }
+              return;
+            }
             const req: BrokerRequest = {
               executionId: options.executionId,
               server: msg.server,
@@ -530,6 +559,9 @@ export async function runInContainer(
       JSON.stringify({
         executionId: options.executionId,
         script: options.script,
+        ...(options.arguments !== undefined
+          ? { arguments: options.arguments }
+          : {}),
         timeoutMs,
         memoryLimitBytes,
         ...(options.maxPendingCalls !== undefined

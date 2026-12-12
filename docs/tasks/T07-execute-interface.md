@@ -1,6 +1,6 @@
 ---
 id: T07
-status: todo
+status: in_progress
 depends_on: [T02, T04, T06]
 requirements: [R1, R2, R3, R4, R6, R7, R8, R9, S5]
 ---

@@ -16,7 +16,15 @@ import {
 } from "@modelcontextprotocol/node";
 import { configSchema, type ConfigInput } from "./config.js";
 import { createPolicySnapshot } from "./policy.js";
-import { dispatchUpstream } from "./upstream.js";
+import { dispatchUpstream, type UpstreamEntry } from "./upstream.js";
+import { ContainerRuntime } from "./execution/container-runtime.js";
+import { verifyIsolationProfileGate } from "./execution/profile-gate.js";
+import type { Quotas } from "./execution/types.js";
+import {
+  EXECUTE_TOOL_DEFINITION,
+  handleExecuteToolCall,
+  type ExecuteGateState,
+} from "./execution/execute-api.js";
 
 type Tool = Awaited<ReturnType<Client["listTools"]>>["tools"][number];
 type Limits = { idleTimeoutMs?: number; maxTotalTimeoutMs?: number };
@@ -55,7 +63,22 @@ const publicName = (server: string, tool: string) =>
     .update(JSON.stringify([server, tool]))
     .digest("hex")}`;
 
-export async function startGateway(input: ConfigInput, port = 20219) {
+export type GatewayOptions = Readonly<{
+  sandbox?: Readonly<{
+    image: string;
+    expectedImageId?: string;
+    verifyGate?: typeof verifyIsolationProfileGate;
+    quotas?: Quotas;
+    timeoutMs?: number;
+    memoryLimitBytes?: number;
+  }>;
+}>;
+
+export async function startGateway(
+  input: ConfigInput,
+  port = 20219,
+  options?: GatewayOptions,
+) {
   const config = configSchema.parse(input);
   let snapshot = createPolicySnapshot(config.policy);
   let degraded = false;
@@ -84,6 +107,25 @@ export async function startGateway(input: ConfigInput, port = 20219) {
     return policyStatus();
   }
   const clients: Client[] = [];
+  const containerRuntime = new ContainerRuntime();
+  let executeGate: ExecuteGateState = {
+    approved: false,
+    reason: "Sandbox image is not configured; execute is disabled",
+  };
+  if (options?.sandbox) {
+    const verify = options.sandbox.verifyGate ?? verifyIsolationProfileGate;
+    const gateResult = await verify({
+      image: options.sandbox.image,
+      expectedImageId: options.sandbox.expectedImageId,
+    });
+    executeGate = gateResult.approved
+      ? {
+          approved: true,
+          image: gateResult.imageId,
+          expectedImageId: gateResult.imageId,
+        }
+      : { approved: false, reason: gateResult.reason };
+  }
   const downstream = new Set<Server>();
   let entries = new Map<string, Entry>();
   let refreshing = false;
@@ -193,6 +235,17 @@ export async function startGateway(input: ConfigInput, port = 20219) {
     await Promise.allSettled(clients.map((client) => client.close()));
     throw error;
   }
+  const upstreams = new Map<string, UpstreamEntry>(
+    sources.map((s) => [
+      s.name,
+      {
+        name: s.name,
+        original: { name: s.name },
+        client: s.client,
+        limits: s.limits,
+      },
+    ]),
+  );
   const sessions = new Map<
     string,
     {
@@ -258,6 +311,9 @@ export async function startGateway(input: ConfigInput, port = 20219) {
                     required: ["name"],
                   },
                 },
+                ...(executeGate.approved
+                  ? [EXECUTE_TOOL_DEFINITION as unknown as Tool]
+                  : []),
               ] as Tool[]),
       }));
       server.setRequestHandler("tools/call", async (request, context) => {
@@ -306,6 +362,7 @@ export async function startGateway(input: ConfigInput, port = 20219) {
               name: entry.name,
               server: entry.server,
               originalName: entry.original.name,
+              toolRef: { server: entry.server, tool: entry.original.name },
               description: entry.original.description,
               permission: decision(entry),
             }));
@@ -321,11 +378,29 @@ export async function startGateway(input: ConfigInput, port = 20219) {
                 text: JSON.stringify({
                   name: entry.name,
                   server: entry.server,
+                  toolRef: { server: entry.server, tool: entry.original.name },
                   tool: entry.original,
                   permission: decision(entry),
                 }),
               },
             ],
+          };
+        }
+        if (name === "execute") {
+          const execRes = await handleExecuteToolCall({
+            args,
+            policy: () => ({ degraded, snapshot }),
+            upstreams,
+            runtime: containerRuntime,
+            gate: executeGate,
+            signal: context.mcpReq.signal,
+            quotas: options?.sandbox?.quotas,
+            timeoutMs: options?.sandbox?.timeoutMs,
+            memoryLimitBytes: options?.sandbox?.memoryLimitBytes,
+          });
+          return {
+            content: [{ type: "text", text: JSON.stringify(execRes) }],
+            isError: execRes.status !== "succeeded",
           };
         }
         throw new Error("Unknown tool or invalid arguments");
@@ -364,11 +439,14 @@ export async function startGateway(input: ConfigInput, port = 20219) {
     await Promise.allSettled(clients.map((client) => client.close()));
     throw error;
   }
+
   return {
     http,
     reloadPolicy,
     policyStatus,
+    isolationStatus: () => executeGate,
     async close() {
+      await containerRuntime.closeAll().catch(() => {});
       await Promise.allSettled(
         [...sessions.values()].map((s) => s.transport.close()),
       );

@@ -102,21 +102,53 @@ async function main() {
   }, 5);
 
   const vm = runtime.newContext();
+  const jsonObj = vm.getProp(vm.global, "JSON");
+  const jsonStringify = vm.getProp(jsonObj, "stringify");
 
   // Expose mcp.call bridge as async function returning a QuickJS promise
   const mcpObj = vm.newObject();
   const callFn = vm.newFunction(
     "call",
     (serverHandle, toolHandle, argsHandle) => {
-      const maxPendingCalls = Number.isSafeInteger(config.maxPendingCalls) && config.maxPendingCalls > 0
-        ? Math.min(config.maxPendingCalls, 64) : 64;
+      const maxPendingCalls =
+        Number.isSafeInteger(config.maxPendingCalls) &&
+        config.maxPendingCalls > 0
+          ? Math.min(config.maxPendingCalls, 64)
+          : 64;
       if (pendingCalls.size >= maxPendingCalls) {
-        process.stdout.write(JSON.stringify({ success: false, error: { code: "QUOTA_EXCEEDED", message: `Too many concurrent pending calls (max ${maxPendingCalls})` } }) + "\n");
+        process.stdout.write(
+          JSON.stringify({
+            success: false,
+            error: {
+              code: "QUOTA_EXCEEDED",
+              message: `Too many concurrent pending calls (max ${maxPendingCalls})`,
+            },
+          }) + "\n",
+        );
         return vm.undefined;
       }
 
-      const server = vm.getString(serverHandle);
-      const tool = vm.getString(toolHandle);
+      const pairArr = vm.newArray();
+      vm.setProp(pairArr, 0, serverHandle);
+      vm.setProp(pairArr, 1, toolHandle);
+      const pairJsonHandle = vm.unwrapResult(
+        vm.callFunction(jsonStringify, jsonObj, pairArr),
+      );
+      pairArr.dispose();
+      const [server, tool] = JSON.parse(vm.getString(pairJsonHandle));
+      pairJsonHandle.dispose();
+      if (typeof server !== "string" || typeof tool !== "string") {
+        process.stdout.write(
+          JSON.stringify({
+            success: false,
+            error: {
+              code: "TOOL_ERROR",
+              message: "mcp.call server and tool must be strings",
+            },
+          }) + "\n",
+        );
+        return vm.undefined;
+      }
       const argsJson = vm.dump(argsHandle);
 
       const promise = vm.newPromise();
@@ -142,6 +174,32 @@ async function main() {
   vm.setProp(vm.global, "mcp", mcpObj);
   mcpObj.dispose();
 
+  const argsJsonStr = JSON.stringify(
+    config.arguments &&
+      typeof config.arguments === "object" &&
+      !Array.isArray(config.arguments)
+      ? config.arguments
+      : {},
+  );
+  const argsHandle = vm.unwrapResult(
+    vm.evalCode(`JSON.parse(${JSON.stringify(argsJsonStr)})`),
+  );
+  vm.setProp(vm.global, "args", argsHandle);
+  argsHandle.dispose();
+
+  vm.unwrapResult(
+    vm.evalCode(`(() => {
+      mcp.text = (res) => {
+        if (!res || !Array.isArray(res.content)) return "";
+        return res.content
+          .filter((c) => c && c.type === "text" && typeof c.text === "string")
+          .map((c) => c.text)
+          .join("\\n");
+      };
+      mcp.json = (res) => JSON.parse(mcp.text(res));
+    })();`),
+  ).dispose();
+
   try {
     const wrappedScript = `(async () => { ${script} })()`;
     const evalResult = vm.evalCode(wrappedScript);
@@ -166,6 +224,8 @@ async function main() {
     try {
       runtime.executePendingJobs();
     } catch {}
+    jsonStringify.dispose();
+    jsonObj.dispose();
     vm.dispose();
     runtime.dispose();
     process.exit(0);
