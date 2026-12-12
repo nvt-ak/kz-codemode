@@ -35,7 +35,7 @@ export class ExecutionError extends Error {
   ) {
     super(message);
     this.name = "ExecutionError";
-    (this as any)[Symbol.for('kz.ExecutionError')] = true;
+    (this as any)[Symbol.for("kz.ExecutionError")] = true;
   }
 
   toJSON(): SerializedError {
@@ -51,9 +51,17 @@ export class ExecutionError extends Error {
 
 // Only this trusted upstream result type can be recovered by sandbox code.
 export class McpToolResultError extends ExecutionError {
-  constructor(details: unknown, public readonly outputBytes: number) {
-    super('TOOL_ERROR', 'Upstream tool reported isError: true', undefined, details);
-    this.name = 'McpToolResultError';
+  constructor(
+    details: unknown,
+    public readonly outputBytes: number,
+  ) {
+    super(
+      "TOOL_ERROR",
+      "Upstream tool reported isError: true",
+      undefined,
+      details,
+    );
+    this.name = "McpToolResultError";
   }
 }
 

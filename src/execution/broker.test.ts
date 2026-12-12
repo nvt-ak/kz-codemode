@@ -1,13 +1,17 @@
-import { test } from 'node:test';
-import assert from 'node:assert/strict';
-import { CapabilityBroker, validateSafeData } from './broker.js';
-import { ExecutionError, McpToolResultError } from './types.js';
-import { createPolicySnapshot } from '../policy.js';
-import type { UpstreamEntry } from '../upstream.js';
-import type { Client } from '@modelcontextprotocol/client';
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { CapabilityBroker, validateSafeData } from "./broker.js";
+import { ExecutionError, McpToolResultError } from "./types.js";
+import { createPolicySnapshot } from "../policy.js";
+import type { UpstreamEntry } from "../upstream.js";
+import type { Client } from "@modelcontextprotocol/client";
 
 class MockClient {
-  constructor(private readonly response: unknown = { content: [{ type: 'text', text: 'ok' }] }) {}
+  constructor(
+    private readonly response: unknown = {
+      content: [{ type: "text", text: "ok" }],
+    },
+  ) {}
   async callTool() {
     return this.response;
   }
@@ -15,195 +19,317 @@ class MockClient {
 
 function createTestUpstageMap(client: unknown): Map<string, UpstreamEntry> {
   const map = new Map<string, UpstreamEntry>();
-  map.set('server-a', {
-    name: 'server-a',
-    original: { name: 'tool-1' },
+  map.set("server-a", {
+    name: "server-a",
+    original: { name: "tool-1" },
     client: client as unknown as Client,
     limits: {},
   });
   return map;
 }
 
-test('serialized pre-admission failures terminate execution', async () => {
-  for (const input of ['{', JSON.stringify({ executionId: 'pre', server: 's', tool: 't', arguments: 'bad' }), JSON.stringify({ executionId: 'wrong', server: 's', tool: 't' })]) {
-    const broker = new CapabilityBroker({ executionId: 'pre', policy: createPolicySnapshot({ allow: [] }), upstreams: new Map() });
+test("serialized pre-admission failures terminate execution", async () => {
+  for (const input of [
+    "{",
+    JSON.stringify({
+      executionId: "pre",
+      server: "s",
+      tool: "t",
+      arguments: "bad",
+    }),
+    JSON.stringify({ executionId: "wrong", server: "s", tool: "t" }),
+  ]) {
+    const broker = new CapabilityBroker({
+      executionId: "pre",
+      policy: createPolicySnapshot({ allow: [] }),
+      upstreams: new Map(),
+    });
     await assert.rejects(broker.invokeTool(input));
     assert.equal(broker.getState().terminal, true);
-    assert.equal(broker.getState().error?.code, 'TOOL_ERROR');
+    assert.equal(broker.getState().error?.code, "TOOL_ERROR");
     assert.equal(broker.getState().callsCount, 0);
   }
 });
 
-test('pre-admission invalid requests and queue overflow terminate execution', async () => {
+test("pre-admission invalid requests and queue overflow terminate execution", async () => {
   for (const request of [
-    { executionId: 'wrong', server: 's', tool: 't' },
-    { executionId: 'pre', server: 's', tool: 't', arguments: 'bad' },
+    { executionId: "wrong", server: "s", tool: "t" },
+    { executionId: "pre", server: "s", tool: "t", arguments: "bad" },
   ]) {
-    const broker = new CapabilityBroker({ executionId: 'pre', policy: createPolicySnapshot({ allow: [] }), upstreams: new Map() });
+    const broker = new CapabilityBroker({
+      executionId: "pre",
+      policy: createPolicySnapshot({ allow: [] }),
+      upstreams: new Map(),
+    });
     await assert.rejects(broker.invokeTrusted(request as any));
     assert.equal(broker.getState().terminal, true);
     assert.equal(broker.getState().callsCount, 0);
-    assert.equal(broker.getState().error?.code, 'TOOL_ERROR');
+    assert.equal(broker.getState().error?.code, "TOOL_ERROR");
   }
   let release!: () => void;
-  const client = { callTool: async () => { await new Promise<void>(resolve => { release = resolve; }); return { content: [] }; } };
-  const broker = new CapabilityBroker({ executionId: 'pre', policy: createPolicySnapshot({ allow: [{ server: 's', tool: 't' }] }), upstreams: new Map([['s', { name: 's', original: { name: 't' }, client: client as unknown as Client, limits: {} }]]), quotas: { maxConcurrency: 1 }, maxQueueSize: 1 });
-  const request = { executionId: 'pre', server: 's', tool: 't' };
+  const client = {
+    callTool: async () => {
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return { content: [] };
+    },
+  };
+  const broker = new CapabilityBroker({
+    executionId: "pre",
+    policy: createPolicySnapshot({ allow: [{ server: "s", tool: "t" }] }),
+    upstreams: new Map([
+      [
+        "s",
+        {
+          name: "s",
+          original: { name: "t" },
+          client: client as unknown as Client,
+          limits: {},
+        },
+      ],
+    ]),
+    quotas: { maxConcurrency: 1 },
+    maxQueueSize: 1,
+  });
+  const request = { executionId: "pre", server: "s", tool: "t" };
   const active = broker.invokeTrusted(request).catch(() => {});
   const queued = broker.invokeTrusted(request).catch(() => {});
-  await assert.rejects(broker.invokeTrusted(request), (error: any) => error.code === 'QUOTA_EXCEEDED');
+  await assert.rejects(
+    broker.invokeTrusted(request),
+    (error: any) => error.code === "QUOTA_EXCEEDED",
+  );
   assert.equal(broker.getState().terminal, true);
-  assert.equal(broker.getState().error?.code, 'QUOTA_EXCEEDED');
+  assert.equal(broker.getState().error?.code, "QUOTA_EXCEEDED");
   release();
   await Promise.all([active, queued]);
 });
 
-test('fatal policy denial records one trace entry', async () => {
-  const broker = new CapabilityBroker({ executionId: 'single-denial', policy: createPolicySnapshot({ allow: [] }), upstreams: new Map() });
-  await assert.rejects(broker.invokeTool(Buffer.from(JSON.stringify({ executionId: 'single-denial', server: 's', tool: 't' }))), (err: any) => err.code === 'POLICY_DENIED');
+test("fatal policy denial records one trace entry", async () => {
+  const broker = new CapabilityBroker({
+    executionId: "single-denial",
+    policy: createPolicySnapshot({ allow: [] }),
+    upstreams: new Map(),
+  });
+  await assert.rejects(
+    broker.invokeTool(
+      Buffer.from(
+        JSON.stringify({
+          executionId: "single-denial",
+          server: "s",
+          tool: "t",
+        }),
+      ),
+    ),
+    (err: any) => err.code === "POLICY_DENIED",
+  );
   assert.equal(broker.finalizeTrace().records.length, 1);
 });
 
-test('tight trace quota does not replace a recorded fatal policy error', async () => {
-  const options = { executionId: 'tight', policy: createPolicySnapshot({ allow: [] }), upstreams: new Map<string, UpstreamEntry>() };
-  const request = Buffer.from(JSON.stringify({ executionId: 'tight', server: 's', tool: 't' }));
+test("tight trace quota does not replace a recorded fatal policy error", async () => {
+  const options = {
+    executionId: "tight",
+    policy: createPolicySnapshot({ allow: [] }),
+    upstreams: new Map<string, UpstreamEntry>(),
+  };
+  const request = Buffer.from(
+    JSON.stringify({ executionId: "tight", server: "s", tool: "t" }),
+  );
   const baseline = new CapabilityBroker(options);
   await assert.rejects(baseline.invokeTool(request));
   const record = baseline.finalizeTrace().records[0];
-  const broker = new CapabilityBroker({ ...options, quotas: { maxTraceBytes: Buffer.byteLength(JSON.stringify(record)) + 10 } });
-  await assert.rejects(broker.invokeTool(request), (err: any) => err.code === 'POLICY_DENIED');
+  const broker = new CapabilityBroker({
+    ...options,
+    quotas: { maxTraceBytes: Buffer.byteLength(JSON.stringify(record)) + 10 },
+  });
+  await assert.rejects(
+    broker.invokeTool(request),
+    (err: any) => err.code === "POLICY_DENIED",
+  );
   assert.equal(broker.finalizeTrace().records.length, 1);
 });
 
-test('missing upstream and aggregate precheck each record once', async () => {
-  for (const scenario of ['missing', 'aggregate'] as const) {
+test("missing upstream and aggregate precheck each record once", async () => {
+  for (const scenario of ["missing", "aggregate"] as const) {
     const broker = new CapabilityBroker({
       executionId: scenario,
-      policy: createPolicySnapshot({ allow: [{ server: 's', tool: 't' }] }),
-      upstreams: scenario === 'missing' ? new Map() : new Map([['s', { name: 's', original: { name: 't' }, client: new MockClient() as unknown as Client, limits: {} }]]),
-      quotas: scenario === 'aggregate' ? { maxAggregateBytes: 0 } : {},
+      policy: createPolicySnapshot({ allow: [{ server: "s", tool: "t" }] }),
+      upstreams:
+        scenario === "missing"
+          ? new Map()
+          : new Map([
+              [
+                "s",
+                {
+                  name: "s",
+                  original: { name: "t" },
+                  client: new MockClient() as unknown as Client,
+                  limits: {},
+                },
+              ],
+            ]),
+      quotas: scenario === "aggregate" ? { maxAggregateBytes: 0 } : {},
     });
-    await assert.rejects(broker.invokeTool(Buffer.from(JSON.stringify({ executionId: scenario, server: 's', tool: 't' }))));
+    await assert.rejects(
+      broker.invokeTool(
+        Buffer.from(
+          JSON.stringify({ executionId: scenario, server: "s", tool: "t" }),
+        ),
+      ),
+    );
     assert.equal(broker.finalizeTrace().records.length, 1, scenario);
   }
 });
 
-test('tool errors are catchable and preserve a warning while allowing a later call', async () => {
+test("tool errors are catchable and preserve a warning while allowing a later call", async () => {
   let calls = 0;
-  const client = { async callTool() {
-    calls++;
-    return calls === 1
-      ? { isError: true, content: [{ type: 'text', text: 'optional failure' }] }
-      : { content: [{ type: 'text', text: 'ok' }] };
-  } };
+  const client = {
+    async callTool() {
+      calls++;
+      return calls === 1
+        ? {
+            isError: true,
+            content: [{ type: "text", text: "optional failure" }],
+          }
+        : { content: [{ type: "text", text: "ok" }] };
+    },
+  };
   const broker = new CapabilityBroker({
-    executionId: 'recover',
-    policy: createPolicySnapshot({ allow: [{ server: 'server-a', tool: 'tool-1' }] }),
+    executionId: "recover",
+    policy: createPolicySnapshot({
+      allow: [{ server: "server-a", tool: "tool-1" }],
+    }),
     upstreams: createTestUpstageMap(client),
   });
-  const request = JSON.stringify({ executionId: 'recover', server: 'server-a', tool: 'tool-1' });
-  await assert.rejects(broker.invokeTool(request), (error: unknown) => error instanceof ExecutionError && error.code === 'TOOL_ERROR');
+  const request = JSON.stringify({
+    executionId: "recover",
+    server: "server-a",
+    tool: "tool-1",
+  });
+  await assert.rejects(
+    broker.invokeTool(request),
+    (error: unknown) =>
+      error instanceof ExecutionError && error.code === "TOOL_ERROR",
+  );
   assert.equal(broker.getState().terminal, false);
   assert.equal((await broker.invokeTool(request)).success, true);
   const trace = broker.finalizeTrace();
-  assert.deepEqual(trace.records.map(record => record.status), ['error', 'success']);
-  assert.equal(trace.records[0].error?.code, 'TOOL_ERROR');
+  assert.deepEqual(
+    trace.records.map((record) => record.status),
+    ["error", "success"],
+  );
+  assert.equal(trace.records[0].error?.code, "TOOL_ERROR");
 });
 
-test('CapabilityBroker invokes allowed tool successfully via serialized JSON and records trace summary', async () => {
+test("CapabilityBroker invokes allowed tool successfully via serialized JSON and records trace summary", async () => {
   const policy = createPolicySnapshot({
-    allow: [{ server: 'server-a', tool: 'tool-1' }],
+    allow: [{ server: "server-a", tool: "tool-1" }],
   });
   const upstreams = createTestUpstageMap(new MockClient());
 
   const broker = new CapabilityBroker({
-    executionId: 'exec-1',
+    executionId: "exec-1",
     policy,
     upstreams,
   });
 
   const reqObj = {
-    executionId: 'exec-1',
-    server: 'server-a',
-    tool: 'tool-1',
-    arguments: { secret: 'do-not-leak' },
+    executionId: "exec-1",
+    server: "server-a",
+    tool: "tool-1",
+    arguments: { secret: "do-not-leak" },
   };
 
   const res = await broker.invokeTool(JSON.stringify(reqObj));
 
   assert.equal(res.success, true);
-  assert.equal(res.callId, 'call-1');
+  assert.equal(res.callId, "call-1");
 
-  const trace = broker.finalizeTrace('succeeded');
-  assert.equal(trace.executionId, 'exec-1');
-  assert.equal(trace.status, 'succeeded');
+  const trace = broker.finalizeTrace("succeeded");
+  assert.equal(trace.executionId, "exec-1");
+  assert.equal(trace.status, "succeeded");
   assert.equal(trace.records.length, 1);
-  assert.equal(trace.records[0].server, 'server-a');
-  assert.equal(trace.records[0].tool, 'tool-1');
-  assert.equal((trace.records[0] as unknown as Record<string, unknown>).arguments, undefined);
-  assert.equal((trace.records[0] as unknown as Record<string, unknown>).result, undefined);
+  assert.equal(trace.records[0].server, "server-a");
+  assert.equal(trace.records[0].tool, "tool-1");
+  assert.equal(
+    (trace.records[0] as unknown as Record<string, unknown>).arguments,
+    undefined,
+  );
+  assert.equal(
+    (trace.records[0] as unknown as Record<string, unknown>).result,
+    undefined,
+  );
   broker.dispose();
 });
 
-test('CapabilityBroker public boundary rejects non-string/non-Uint8Array inputs', async () => {
-  const policy = createPolicySnapshot({ allow: [{ server: 'server-a', tool: 'tool-1' }] });
+test("CapabilityBroker public boundary rejects non-string/non-Uint8Array inputs", async () => {
+  const policy = createPolicySnapshot({
+    allow: [{ server: "server-a", tool: "tool-1" }],
+  });
   const upstreams = createTestUpstageMap(new MockClient());
   const broker = new CapabilityBroker({
-    executionId: 'exec-boundary',
+    executionId: "exec-boundary",
     policy,
     upstreams,
   });
 
   await assert.rejects(
-    () => broker.invokeTool({ server: 'server-a' } as any),
-    (err: unknown) => err instanceof ExecutionError && err.code === 'TOOL_ERROR'
+    () => broker.invokeTool({ server: "server-a" } as any),
+    (err: unknown) =>
+      err instanceof ExecutionError && err.code === "TOOL_ERROR",
   );
 
   broker.dispose();
 });
 
-test('CapabilityBroker rejects call on policy denial and policy revocation', async () => {
-  let allowList = [{ server: 'server-a', tool: 'tool-1' }];
+test("CapabilityBroker rejects call on policy denial and policy revocation", async () => {
+  let allowList = [{ server: "server-a", tool: "tool-1" }];
   const getPolicy = () => createPolicySnapshot({ allow: allowList });
 
   const upstreams = createTestUpstageMap(new MockClient());
   const broker = new CapabilityBroker({
-    executionId: 'exec-policy',
+    executionId: "exec-policy",
     policy: getPolicy,
     upstreams,
   });
 
-  const res1 = await broker.invokeTool(JSON.stringify({
-    executionId: 'exec-policy',
-    server: 'server-a',
-    tool: 'tool-1',
-  }));
+  const res1 = await broker.invokeTool(
+    JSON.stringify({
+      executionId: "exec-policy",
+      server: "server-a",
+      tool: "tool-1",
+    }),
+  );
   assert.equal(res1.success, true);
 
   allowList = [];
 
   await assert.rejects(
     () =>
-      broker.invokeTool(JSON.stringify({
-        executionId: 'exec-policy',
-        server: 'server-a',
-        tool: 'tool-1',
-      })),
+      broker.invokeTool(
+        JSON.stringify({
+          executionId: "exec-policy",
+          server: "server-a",
+          tool: "tool-1",
+        }),
+      ),
     (err: unknown) => {
       assert(err instanceof ExecutionError);
-      assert.equal(err.code, 'POLICY_DENIED');
+      assert.equal(err.code, "POLICY_DENIED");
       return true;
-    }
+    },
   );
   broker.dispose();
 });
 
-test('CapabilityBroker rejects malformed, oversized, and prototype-bearing payloads', async () => {
-  const policy = createPolicySnapshot({ allow: [{ server: 'server-a', tool: 'tool-1' }] });
+test("CapabilityBroker rejects malformed, oversized, and prototype-bearing payloads", async () => {
+  const policy = createPolicySnapshot({
+    allow: [{ server: "server-a", tool: "tool-1" }],
+  });
   const upstreams = createTestUpstageMap(new MockClient());
 
   const broker = new CapabilityBroker({
-    executionId: 'exec-malformed',
+    executionId: "exec-malformed",
     policy,
     upstreams,
     maxPayloadBytes: 100,
@@ -211,46 +337,63 @@ test('CapabilityBroker rejects malformed, oversized, and prototype-bearing paylo
 
   // 1. Malformed JSON
   await assert.rejects(
-    () => broker.invokeTool('invalid json'),
-    (err: unknown) => err instanceof ExecutionError && err.code === 'TOOL_ERROR'
+    () => broker.invokeTool("invalid json"),
+    (err: unknown) =>
+      err instanceof ExecutionError && err.code === "TOOL_ERROR",
   );
 
   assert.equal(broker.getState().terminal, true);
 
   // 2. Oversized payload
   const hugePayload = JSON.stringify({
-    executionId: 'exec-malformed',
-    server: 'server-a',
-    tool: 'tool-1',
-    arguments: { data: 'a'.repeat(200) },
+    executionId: "exec-malformed",
+    server: "server-a",
+    tool: "tool-1",
+    arguments: { data: "a".repeat(200) },
   });
   await assert.rejects(
-    () => new CapabilityBroker({ executionId: 'exec-malformed', policy, upstreams, maxPayloadBytes: 100 }).invokeTool(hugePayload),
-    (err: unknown) => err instanceof ExecutionError && err.code === 'QUOTA_EXCEEDED'
+    () =>
+      new CapabilityBroker({
+        executionId: "exec-malformed",
+        policy,
+        upstreams,
+        maxPayloadBytes: 100,
+      }).invokeTool(hugePayload),
+    (err: unknown) =>
+      err instanceof ExecutionError && err.code === "QUOTA_EXCEEDED",
   );
 
   // 3. Prototype pollution using own keys (__proto__, constructor, prototype)
-  for (const protoKey of ['__proto__', 'constructor', 'prototype']) {
+  for (const protoKey of ["__proto__", "constructor", "prototype"]) {
     const payload = JSON.stringify({
-      executionId: 'exec-malformed',
-      server: 'server-a',
-      tool: 'tool-1',
+      executionId: "exec-malformed",
+      server: "server-a",
+      tool: "tool-1",
       [protoKey]: { admin: true },
     });
     await assert.rejects(
-      () => new CapabilityBroker({ executionId: 'exec-malformed', policy, upstreams, maxPayloadBytes: 100 }).invokeTool(payload),
-      (err: unknown) => err instanceof ExecutionError && err.code === 'TOOL_ERROR'
+      () =>
+        new CapabilityBroker({
+          executionId: "exec-malformed",
+          policy,
+          upstreams,
+          maxPayloadBytes: 100,
+        }).invokeTool(payload),
+      (err: unknown) =>
+        err instanceof ExecutionError && err.code === "TOOL_ERROR",
     );
   }
   broker.dispose();
 });
 
-test('CapabilityBroker rejects object with getter/toJSON without invoking them at trusted boundary', async () => {
-  const policy = createPolicySnapshot({ allow: [{ server: 'server-a', tool: 'tool-1' }] });
+test("CapabilityBroker rejects object with getter/toJSON without invoking them at trusted boundary", async () => {
+  const policy = createPolicySnapshot({
+    allow: [{ server: "server-a", tool: "tool-1" }],
+  });
   const upstreams = createTestUpstageMap(new MockClient());
 
   const broker = new CapabilityBroker({
-    executionId: 'exec-security',
+    executionId: "exec-security",
     policy,
     upstreams,
   });
@@ -258,60 +401,70 @@ test('CapabilityBroker rejects object with getter/toJSON without invoking them a
   // 1. Object with malicious getter
   let getterInvoked = false;
   const maliciousGetter = {
-    executionId: 'exec-security',
-    server: 'server-a',
-    tool: 'tool-1',
+    executionId: "exec-security",
+    server: "server-a",
+    tool: "tool-1",
     get malicious() {
       getterInvoked = true;
-      return 'bad';
+      return "bad";
     },
   };
   await assert.rejects(
     () => broker.invokeTrusted(maliciousGetter as any),
-    (err: unknown) => err instanceof ExecutionError && err.code === 'TOOL_ERROR'
+    (err: unknown) =>
+      err instanceof ExecutionError && err.code === "TOOL_ERROR",
   );
   assert.equal(getterInvoked, false);
 
   // 2. Object with forbidden toJSON property
   let toJSONInvoked = false;
   const maliciousToJSON = {
-    executionId: 'exec-security',
-    server: 'server-a',
-    tool: 'tool-1',
+    executionId: "exec-security",
+    server: "server-a",
+    tool: "tool-1",
     toJSON() {
       toJSONInvoked = true;
-      return { server: 'server-a', tool: 'tool-1' };
+      return { server: "server-a", tool: "tool-1" };
     },
   };
   await assert.rejects(
-    () => new CapabilityBroker({ executionId: 'exec-security', policy, upstreams }).invokeTrusted(maliciousToJSON as any),
-    (err: unknown) => err instanceof ExecutionError && err.code === 'TOOL_ERROR'
+    () =>
+      new CapabilityBroker({
+        executionId: "exec-security",
+        policy,
+        upstreams,
+      }).invokeTrusted(maliciousToJSON as any),
+    (err: unknown) =>
+      err instanceof ExecutionError && err.code === "TOOL_ERROR",
   );
   assert.equal(toJSONInvoked, false);
 
   broker.dispose();
 });
 
-test('CapabilityBroker rejects cyclic references and deep nesting (> 32)', async () => {
-  const policy = createPolicySnapshot({ allow: [{ server: 'server-a', tool: 'tool-1' }] });
+test("CapabilityBroker rejects cyclic references and deep nesting (> 32)", async () => {
+  const policy = createPolicySnapshot({
+    allow: [{ server: "server-a", tool: "tool-1" }],
+  });
   const upstreams = createTestUpstageMap(new MockClient());
 
   const broker = new CapabilityBroker({
-    executionId: 'exec-security',
+    executionId: "exec-security",
     policy,
     upstreams,
   });
 
   // 1. Cyclic object reference
   const cyclic: Record<string, unknown> = {
-    executionId: 'exec-security',
-    server: 'server-a',
-    tool: 'tool-1',
+    executionId: "exec-security",
+    server: "server-a",
+    tool: "tool-1",
   };
   cyclic.self = cyclic;
   await assert.rejects(
     () => broker.invokeTrusted(cyclic as any),
-    (err: unknown) => err instanceof ExecutionError && err.code === 'TOOL_ERROR'
+    (err: unknown) =>
+      err instanceof ExecutionError && err.code === "TOOL_ERROR",
   );
 
   // 2. Deep nesting (> 32)
@@ -320,42 +473,53 @@ test('CapabilityBroker rejects cyclic references and deep nesting (> 32)', async
     deep = { nested: deep };
   }
   const deepPayload = JSON.stringify({
-    executionId: 'exec-security',
-    server: 'server-a',
-    tool: 'tool-1',
+    executionId: "exec-security",
+    server: "server-a",
+    tool: "tool-1",
     arguments: { deep },
   });
   await assert.rejects(
-    () => new CapabilityBroker({ executionId: 'exec-security', policy, upstreams }).invokeTool(deepPayload),
-    (err: unknown) => err instanceof ExecutionError && err.code === 'TOOL_ERROR'
+    () =>
+      new CapabilityBroker({
+        executionId: "exec-security",
+        policy,
+        upstreams,
+      }).invokeTool(deepPayload),
+    (err: unknown) =>
+      err instanceof ExecutionError && err.code === "TOOL_ERROR",
   );
 
   broker.dispose();
 });
 
-test('CapabilityBroker rejects forged execution ID', async () => {
-  const policy = createPolicySnapshot({ allow: [{ server: 'server-a', tool: 'tool-1' }] });
+test("CapabilityBroker rejects forged execution ID", async () => {
+  const policy = createPolicySnapshot({
+    allow: [{ server: "server-a", tool: "tool-1" }],
+  });
   const upstreams = createTestUpstageMap(new MockClient());
 
   const broker = new CapabilityBroker({
-    executionId: 'exec-correct',
+    executionId: "exec-correct",
     policy,
     upstreams,
   });
 
   await assert.rejects(
     () =>
-      broker.invokeTool(JSON.stringify({
-        executionId: 'exec-forged',
-        server: 'server-a',
-        tool: 'tool-1',
-      })),
-    (err: unknown) => err instanceof ExecutionError && err.code === 'TOOL_ERROR'
+      broker.invokeTool(
+        JSON.stringify({
+          executionId: "exec-forged",
+          server: "server-a",
+          tool: "tool-1",
+        }),
+      ),
+    (err: unknown) =>
+      err instanceof ExecutionError && err.code === "TOOL_ERROR",
   );
   broker.dispose();
 });
 
-test('CapabilityBroker rejects late upstream success after cancellation / abort (deterministic, no sleeps)', async () => {
+test("CapabilityBroker rejects late upstream success after cancellation / abort (deterministic, no sleeps)", async () => {
   let resolveUpstream: ((res: unknown) => void) | undefined;
   class NonCooperativeClient {
     async callTool(_req: unknown, opts?: { signal?: AbortSignal }) {
@@ -363,59 +527,61 @@ test('CapabilityBroker rejects late upstream success after cancellation / abort 
         resolveUpstream = resolve;
         if (opts?.signal) {
           opts.signal.addEventListener(
-            'abort',
+            "abort",
             () => {
-              resolve({ content: [{ type: 'text', text: 'aborted' }] });
+              resolve({ content: [{ type: "text", text: "aborted" }] });
             },
-            { once: true }
+            { once: true },
           );
         }
       });
     }
   }
 
-  const policy = createPolicySnapshot({ allow: [{ server: 'server-a', tool: 'tool-1' }] });
+  const policy = createPolicySnapshot({
+    allow: [{ server: "server-a", tool: "tool-1" }],
+  });
   const upstreams = createTestUpstageMap(new NonCooperativeClient());
 
   const broker = new CapabilityBroker({
-    executionId: 'exec-late',
+    executionId: "exec-late",
     policy,
     upstreams,
   });
 
   const p = broker.invokeTool(
     JSON.stringify({
-      executionId: 'exec-late',
-      server: 'server-a',
-      tool: 'tool-1',
-    })
+      executionId: "exec-late",
+      server: "server-a",
+      tool: "tool-1",
+    }),
   );
 
   // Cancel immediately while client is running
-  broker.cancel('User cancelled');
+  broker.cancel("User cancelled");
 
   await assert.rejects(
     () => p,
-    (err: unknown) => err instanceof ExecutionError && err.code === 'CANCELLED'
+    (err: unknown) => err instanceof ExecutionError && err.code === "CANCELLED",
   );
 
   if (resolveUpstream) {
-    resolveUpstream({ content: [{ type: 'text', text: 'late-success' }] });
+    resolveUpstream({ content: [{ type: "text", text: "late-success" }] });
   }
 
   const state = broker.getState();
-  assert.equal(state.status, 'cancelled');
-  assert.equal(state.error?.code, 'CANCELLED');
+  assert.equal(state.status, "cancelled");
+  assert.equal(state.error?.code, "CANCELLED");
 
   broker.dispose();
 });
 
-test('CapabilityBroker rejects outbound result containing getter without invoking it', async () => {
+test("CapabilityBroker rejects outbound result containing getter without invoking it", async () => {
   let getterInvoked = false;
   const maliciousResult = {
     get maliciousProp() {
       getterInvoked = true;
-      return 'bad';
+      return "bad";
     },
   };
 
@@ -425,11 +591,13 @@ test('CapabilityBroker rejects outbound result containing getter without invokin
     }
   }
 
-  const policy = createPolicySnapshot({ allow: [{ server: 'server-a', tool: 'tool-1' }] });
+  const policy = createPolicySnapshot({
+    allow: [{ server: "server-a", tool: "tool-1" }],
+  });
   const upstreams = createTestUpstageMap(new MaliciousClient());
 
   const broker = new CapabilityBroker({
-    executionId: 'exec-outbound',
+    executionId: "exec-outbound",
     policy,
     upstreams,
   });
@@ -438,32 +606,41 @@ test('CapabilityBroker rejects outbound result containing getter without invokin
     () =>
       broker.invokeTool(
         JSON.stringify({
-          executionId: 'exec-outbound',
-          server: 'server-a',
-          tool: 'tool-1',
-        })
+          executionId: "exec-outbound",
+          server: "server-a",
+          tool: "tool-1",
+        }),
       ),
-    (err: unknown) => err instanceof ExecutionError && err.code === 'TOOL_ERROR'
+    (err: unknown) =>
+      err instanceof ExecutionError && err.code === "TOOL_ERROR",
   );
 
   assert.equal(getterInvoked, false);
   broker.dispose();
 });
 
-test('CapabilityBroker dispose removes abort listener from external AbortSignal idempotently', async () => {
+test("CapabilityBroker dispose removes abort listener from external AbortSignal idempotently", async () => {
   const controller = new AbortController();
   let removeCalled = false;
-  const originalRemove = controller.signal.removeEventListener.bind(controller.signal);
-  controller.signal.removeEventListener = (type: string, listener: any, options?: any) => {
+  const originalRemove = controller.signal.removeEventListener.bind(
+    controller.signal,
+  );
+  controller.signal.removeEventListener = (
+    type: string,
+    listener: any,
+    options?: any,
+  ) => {
     removeCalled = true;
     originalRemove(type, listener, options);
   };
 
-  const policy = createPolicySnapshot({ allow: [{ server: 'server-a', tool: 'tool-1' }] });
+  const policy = createPolicySnapshot({
+    allow: [{ server: "server-a", tool: "tool-1" }],
+  });
   const upstreams = createTestUpstageMap(new MockClient());
 
   const broker = new CapabilityBroker({
-    executionId: 'exec-signal',
+    executionId: "exec-signal",
     policy,
     upstreams,
     signal: controller.signal,
@@ -478,32 +655,84 @@ test('CapabilityBroker dispose removes abort listener from external AbortSignal 
   assert.equal(removeCalled, false);
 });
 
-
-
-test('unsafe upstream output terminates the execution', async () => {
-  const broker = new CapabilityBroker({ executionId: 'unsafe', policy: createPolicySnapshot({ allow: [{ server: 'server-a', tool: 'tool-1' }] }), upstreams: createTestUpstageMap(new MockClient({ bad: () => 1 })) });
-  await assert.rejects(broker.invokeTool(JSON.stringify({ executionId: 'unsafe', server: 'server-a', tool: 'tool-1' })));
+test("unsafe upstream output terminates the execution", async () => {
+  const broker = new CapabilityBroker({
+    executionId: "unsafe",
+    policy: createPolicySnapshot({
+      allow: [{ server: "server-a", tool: "tool-1" }],
+    }),
+    upstreams: createTestUpstageMap(new MockClient({ bad: () => 1 })),
+  });
+  await assert.rejects(
+    broker.invokeTool(
+      JSON.stringify({
+        executionId: "unsafe",
+        server: "server-a",
+        tool: "tool-1",
+      }),
+    ),
+  );
   assert.equal(broker.getState().terminal, true);
 });
 
-test('unexpected internal errors terminate the execution', async () => {
-  const policy = () => { throw new Error('internal failure'); };
-  const broker = new CapabilityBroker({ executionId: 'internal', policy, upstreams: createTestUpstageMap(new MockClient()) });
-  await assert.rejects(broker.invokeTool(JSON.stringify({ executionId: 'internal', server: 'server-a', tool: 'tool-1' })));
+test("unexpected internal errors terminate the execution", async () => {
+  const policy = () => {
+    throw new Error("internal failure");
+  };
+  const broker = new CapabilityBroker({
+    executionId: "internal",
+    policy,
+    upstreams: createTestUpstageMap(new MockClient()),
+  });
+  await assert.rejects(
+    broker.invokeTool(
+      JSON.stringify({
+        executionId: "internal",
+        server: "server-a",
+        tool: "tool-1",
+      }),
+    ),
+  );
   assert.equal(broker.getState().terminal, true);
 });
 
-
-test('recoverable error bytes count against aggregate quota and trace excludes upstream content', async () => {
-  const envelope = { isError: true, content: [{ type: 'text', text: 'secret-result' }], _meta: { token: 'secret-token' } };
+test("recoverable error bytes count against aggregate quota and trace excludes upstream content", async () => {
+  const envelope = {
+    isError: true,
+    content: [{ type: "text", text: "secret-result" }],
+    _meta: { token: "secret-token" },
+  };
   const bytes = Buffer.byteLength(JSON.stringify(envelope));
-  const broker = new CapabilityBroker({ executionId: 'bounded-errors', policy: createPolicySnapshot({ allow: [{ server: 'server-a', tool: 'tool-1' }] }), upstreams: createTestUpstageMap(new MockClient(envelope)), quotas: { maxAggregateBytes: bytes } });
-  const request = JSON.stringify({ executionId: 'bounded-errors', server: 'server-a', tool: 'tool-1' });
-  await assert.rejects(broker.invokeTool(request), (e: unknown) => (e !== null && typeof e === 'object') && JSON.stringify((e as any).details).includes('secret-result'));
+  const broker = new CapabilityBroker({
+    executionId: "bounded-errors",
+    policy: createPolicySnapshot({
+      allow: [{ server: "server-a", tool: "tool-1" }],
+    }),
+    upstreams: createTestUpstageMap(new MockClient(envelope)),
+    quotas: { maxAggregateBytes: bytes },
+  });
+  const request = JSON.stringify({
+    executionId: "bounded-errors",
+    server: "server-a",
+    tool: "tool-1",
+  });
+  await assert.rejects(
+    broker.invokeTool(request),
+    (e: unknown) =>
+      e !== null &&
+      typeof e === "object" &&
+      JSON.stringify((e as any).details).includes("secret-result"),
+  );
   assert.equal(broker.getState().aggregateBytes, bytes);
-  await assert.rejects(broker.invokeTool(request), (e: unknown) => (e !== null && typeof e === 'object') && (e as any).code === 'QUOTA_EXCEEDED');
+  await assert.rejects(
+    broker.invokeTool(request),
+    (e: unknown) =>
+      e !== null &&
+      typeof e === "object" &&
+      (e as any).code === "QUOTA_EXCEEDED",
+  );
   assert.equal(broker.getState().terminal, true);
   const trace = JSON.stringify(broker.finalizeTrace());
-  assert.equal(trace.includes('secret-result'), false);
-  assert.equal(trace.includes('secret-token'), false);
+  assert.equal(trace.includes("secret-result"), false);
+  assert.equal(trace.includes("secret-token"), false);
 });

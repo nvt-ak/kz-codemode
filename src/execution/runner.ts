@@ -82,7 +82,12 @@ export async function executeCode(options: CodeExecutionOptions): Promise<{
 
   const brokerState = broker.getState();
   if (brokerState.terminal) {
-    output = { ...output, status: brokerState.status, ...(brokerState.error ? { error: brokerState.error } : {}), result: undefined };
+    output = {
+      ...output,
+      status: brokerState.status,
+      ...(brokerState.error ? { error: brokerState.error } : {}),
+      result: undefined,
+    };
   } else if (output.error) {
     stateManager.failExecution(output.error);
   }
@@ -95,11 +100,15 @@ export async function executeCode(options: CodeExecutionOptions): Promise<{
     try {
       stateManager.validateOutputBytes(output.result);
     } catch (err: unknown) {
-      const serializedErr = typeof (err as any)?.toJSON === "function"
-        ? (err as any).toJSON()
-        : err instanceof ExecutionError
-          ? err.toJSON()
-          : { code: "QUOTA_EXCEEDED", message: err instanceof Error ? err.message : String(err) };
+      const serializedErr =
+        typeof (err as any)?.toJSON === "function"
+          ? (err as any).toJSON()
+          : err instanceof ExecutionError
+            ? err.toJSON()
+            : {
+                code: "QUOTA_EXCEEDED",
+                message: err instanceof Error ? err.message : String(err),
+              };
       output = {
         ...output,
         status: "failed",
@@ -112,8 +121,8 @@ export async function executeCode(options: CodeExecutionOptions): Promise<{
   traceBuilder.setStatus(output.status);
   const trace = traceBuilder.finalize();
   const warnings = trace.records
-    .filter(r => r.status === 'error' && r.error)
-    .map(r => r.error!);
+    .filter((r) => r.status === "error" && r.error)
+    .map((r) => r.error!);
 
   if (warnings.length > 0) {
     (output as any).warnings = warnings;

@@ -20,7 +20,9 @@ export type ContainerProfile = Readonly<{
  * Environments without Docker daemon or where container execution lacks required
  * unprivileged capabilities fail with available: false (no silent emulation/fallback).
  */
-export async function probeContainerRuntime(image?: string): Promise<ContainerProfile> {
+export async function probeContainerRuntime(
+  image?: string,
+): Promise<ContainerProfile> {
   try {
     if (image) {
       const imageId = await resolveContainerImage(image);
@@ -65,10 +67,17 @@ export async function probeContainerRuntime(image?: string): Promise<ContainerPr
   }
 }
 
-import { createOwnedContainer, ContainerCleanupPending } from './container-create.js';
-import { ContainerLifecycle, dockerCommand, type DockerCommand } from './container-lifecycle.js';
-import { resolveContainerImage } from './container-image.js';
-import { securityArgs, probeProfile } from './container-profile.js';
+import {
+  createOwnedContainer,
+  ContainerCleanupPending,
+} from "./container-create.js";
+import {
+  ContainerLifecycle,
+  dockerCommand,
+  type DockerCommand,
+} from "./container-lifecycle.js";
+import { resolveContainerImage } from "./container-image.js";
+import { securityArgs, probeProfile } from "./container-profile.js";
 
 export type ContainerRunOptions = Readonly<{
   dockerCommand?: DockerCommand;
@@ -90,8 +99,11 @@ export async function runInContainer(
   options: ContainerRunOptions,
 ): Promise<ExecutionOutput> {
   const command = options.dockerCommand ?? dockerCommand;
-  if (!options.image) throw new ExecutionError('TRANSPORT_ERROR', 'An explicit sandbox image is required');
-  const image = await resolveContainerImage(options.image, options.expectedImageId, command);
+  if (!options.image)
+    throw new ExecutionError(
+      "TRANSPORT_ERROR",
+      "An explicit sandbox image is required",
+    );
   const timeoutMs = options.timeoutMs || 10000;
   const memoryLimitBytes = options.memoryLimitBytes || 64 * 1024 * 1024;
   const memoryMb = Math.ceil(memoryLimitBytes / (1024 * 1024));
@@ -99,27 +111,61 @@ export async function runInContainer(
   const lifecycle = new ContainerLifecycle(command);
   let ownedId: string;
   try {
+    const image = await resolveContainerImage(
+      options.image,
+      options.expectedImageId,
+      command,
+      { signal: options.signal },
+    );
     const created = await createOwnedContainer(
       image,
-      ['-i', ...securityArgs(memoryMb)],
+      ["-i", ...securityArgs(memoryMb)],
       command,
+      { signal: options.signal },
     );
     ownedId = created.id;
     lifecycle.track(ownedId);
   } catch (error) {
     if (error instanceof ContainerCleanupPending) {
       return {
-        status: 'failed', truncations: [], totalBytes: 0,
-        error: { code: 'TRANSPORT_ERROR', message: error.message, details: { cleanup: 'pending' } },
+        status: "failed",
+        truncations: [],
+        totalBytes: 0,
+        error: {
+          code: "TRANSPORT_ERROR",
+          message: error.message,
+          details: { cleanup: "pending" },
+        },
+      };
+    }
+    if (
+      options.signal?.aborted ||
+      (error instanceof Error &&
+        (error.name === "AbortError" ||
+          error.message.toLowerCase().includes("abort") ||
+          error.message.toLowerCase().includes("cancel") ||
+          error.message.toLowerCase().includes("aborted")))
+    ) {
+      return {
+        status: "cancelled",
+        truncations: [],
+        totalBytes: 0,
+        error: { code: "CANCELLED", message: "Execution cancelled" },
       };
     }
     return {
-      status: 'failed', truncations: [], totalBytes: 0,
-      error: { code: 'TRANSPORT_ERROR', message: error instanceof Error ? error.message : 'Container creation failed' },
+      status: "failed",
+      truncations: [],
+      totalBytes: 0,
+      error: {
+        code: "TRANSPORT_ERROR",
+        message:
+          error instanceof Error ? error.message : "Container setup failed",
+      },
     };
   }
 
-  const dockerArgs = ['start', '-a', '-i', ownedId];
+  const dockerArgs = ["start", "-a", "-i", ownedId];
 
   let cleanupPromise: Promise<void> | undefined;
   const cleanupContainer = () => {
@@ -135,14 +181,21 @@ export async function runInContainer(
         stdio: ["pipe", "pipe", "pipe"],
         env: { PATH: process.env.PATH, HOME: process.env.HOME || "/tmp" },
         shell: false,
+        signal: options.signal,
       });
     } catch (err) {
+      const isCancelled =
+        options.signal?.aborted ||
+        (err instanceof Error &&
+          (err.name === "AbortError" ||
+            err.message.toLowerCase().includes("abort") ||
+            err.message.toLowerCase().includes("cancel")));
       resolve({
-        status: "failed",
+        status: isCancelled ? "cancelled" : "failed",
         truncations: [],
         totalBytes: 0,
         error: {
-          code: "TRANSPORT_ERROR",
+          code: isCancelled ? "CANCELLED" : "TRANSPORT_ERROR",
           message: `Failed to spawn container: ${err instanceof Error ? err.message : String(err)}`,
         },
       });
@@ -157,11 +210,18 @@ export async function runInContainer(
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      if (options.signal && abortHandler) options.signal.removeEventListener("abort", abortHandler);
-      try { child.kill("SIGKILL"); } catch {}
+      if (options.signal && abortHandler)
+        options.signal.removeEventListener("abort", abortHandler);
+      try {
+        child.kill("SIGKILL");
+      } catch {}
       cleanupContainer();
-      resolve({ status: "failed", truncations: [], totalBytes: 0,
-        error: { code: "TRANSPORT_ERROR", message: err.message } });
+      resolve({
+        status: "failed",
+        truncations: [],
+        totalBytes: 0,
+        error: { code: "TRANSPORT_ERROR", message: err.message },
+      });
     };
     stdin?.on("error", onStdinError);
     stdin?.once("close", () => stdin.removeListener("error", onStdinError));
@@ -172,7 +232,9 @@ export async function runInContainer(
         return;
       }
       try {
-        stdin.write(frame, (err) => { if (err) onStdinError(err); });
+        stdin.write(frame, (err) => {
+          if (err) onStdinError(err);
+        });
       } catch (err) {
         onStdinError(err instanceof Error ? err : new Error(String(err)));
       }
@@ -246,11 +308,18 @@ export async function runInContainer(
           options.signal.removeEventListener("abort", abortHandler);
         }
         cleanupContainer();
+        const isCancelled =
+          options.signal?.aborted ||
+          err.name === "AbortError" ||
+          err.message.toLowerCase().includes("abort");
         resolve({
-          status: "failed",
+          status: isCancelled ? "cancelled" : "failed",
           truncations: [],
           totalBytes: 0,
-          error: { code: "TRANSPORT_ERROR", message: err.message },
+          error: {
+            code: isCancelled ? "CANCELLED" : "TRANSPORT_ERROR",
+            message: err.message,
+          },
         });
       }
     });
@@ -434,7 +503,9 @@ export async function runInContainer(
         script: options.script,
         timeoutMs,
         memoryLimitBytes,
-        ...(options.maxPendingCalls !== undefined ? { maxPendingCalls: options.maxPendingCalls } : {}),
+        ...(options.maxPendingCalls !== undefined
+          ? { maxPendingCalls: options.maxPendingCalls }
+          : {}),
       }) + "\n";
 
     writeFrame(initPayload);
@@ -445,11 +516,14 @@ export async function runInContainer(
     return execution;
   } catch (error) {
     return {
-      status: 'failed', truncations: execution.truncations, totalBytes: execution.totalBytes,
+      status: "failed",
+      truncations: execution.truncations,
+      totalBytes: execution.totalBytes,
       error: {
-        code: 'TRANSPORT_ERROR',
-        message: error instanceof Error ? error.message : 'Container cleanup failed',
-        details: { cleanup: 'pending' },
+        code: "TRANSPORT_ERROR",
+        message:
+          error instanceof Error ? error.message : "Container cleanup failed",
+        details: { cleanup: "pending" },
       },
     };
   }
