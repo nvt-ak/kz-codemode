@@ -30,6 +30,17 @@ const http = z
     ...timeoutFields,
   })
   .strict();
+const toolIdentity = z
+  .object({
+    server: z.string().min(1).refine((value) => !value.includes("*"), "Wildcards are not supported"),
+    tool: z.string().min(1).refine((value) => !value.includes("*"), "Wildcards are not supported"),
+  })
+  .strict();
+const policy = z
+  .object({
+    allow: z.array(toolIdentity).default([]),
+  })
+  .strict();
 export const configSchema = z
   .object({
     servers: z
@@ -38,9 +49,11 @@ export const configSchema = z
         z.discriminatedUnion("transport", [stdio, http]),
       )
       .default({}),
+    policy: policy.default({ allow: [] }),
   })
   .strict();
 export type Config = z.infer<typeof configSchema>;
+export type ConfigInput = z.input<typeof configSchema>;
 export async function loadConfig(path: string): Promise<Config> {
   return configSchema.parse(parseYaml(await readFile(path, "utf8")));
 }

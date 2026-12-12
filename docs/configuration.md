@@ -1,6 +1,6 @@
 # Configuration và CLI
 
-YAML là nguồn cấu hình runtime độc lập. Schema strict: root chỉ có `servers`; mỗi server dùng một trong hai dạng bên dưới. `servers` mặc định là map rỗng; `args` mặc định là mảng rỗng. Không có cơ chế nội suy biến môi trường được triển khai.
+YAML là nguồn cấu hình runtime độc lập. Schema strict: root chấp nhận `servers` và `policy`; mỗi server dùng một trong hai dạng bên dưới. `servers` mặc định là map rỗng; `args` mặc định là mảng rỗng. Không có cơ chế nội suy biến môi trường được triển khai.
 
 ```yaml
 servers:
@@ -18,7 +18,13 @@ servers:
     url: https://example.invalid/mcp
     headers:
       X-Example: placeholder
+policy:
+  allow:
+    - server: local-example
+      tool: read_document
 ```
+
+`policy.allow` là allowlist theo đúng cặp tên server và tên tool gốc; thiếu hoặc rỗng nghĩa là từ chối toàn bộ. Wildcard, prefix và fields bổ sung không được hỗ trợ. Tên tool, description hay MCP `readOnlyHint` không tự cấp quyền. Snapshot policy chuẩn hóa thứ tự và có version hash ổn định để các lớp native/execute có thể audit cùng một quyết định. Task T02 mới áp dụng evaluator này vào dispatch và hot reload; cấu hình T01 chưa tự chặn native calls.
 
 `command` và tên server không rỗng; `env`/`headers` là map string; `inheritEnv` chứa tên biến hợp lệ. `url` phải là HTTP(S). Timeout là số nguyên 1–2147483647 ms, mặc định idle 60 giây, tổng tối đa 300 giây. Progress reset idle timer; hard deadline độc lập không reset. List tools có timeout cho từng request nhưng không có deadline chung cho toàn bộ pagination hoặc initialization. Child stdio chỉ nhận `PATH`, các biến được chọn qua `inheritEnv`, và `env` tường minh; `env` là literal và ghi đè. Hạn chế truyền secret; file YAML có thể chứa giá trị nhạy cảm nên đặt ngoài version control và giới hạn quyền đọc.
 

@@ -1,6 +1,6 @@
 ---
 id: T01
-status: todo
+status: verified
 depends_on: []
 requirements: [R4, R6]
 ---
@@ -16,20 +16,20 @@ Hiện `src/config.ts` chỉ định nghĩa upstreams; chưa có quyền theo to
 
 ## Work checklist
 
-- [ ] Xác minh config/tests hiện tại; ghi characterization baseline.
-- [ ] Định nghĩa identity theo exact server + original tool name; không wildcard/prefix/description matching.
-- [ ] Thêm strict policy schema, reject malformed entries/unknown fields; cấu hình thiếu allowlist có nghĩa deny-all.
-- [ ] Định nghĩa immutable snapshot và deterministic version/hash; không mutable Set/Map lộ ra cho caller sửa.
-- [ ] Evaluator trả allowed/blocked, reason và policy version; policy không nhận generated-code mutation.
-- [ ] Tool mới/renamed/catalog refresh không tự được cấp quyền.
-- [ ] Ghi migration note: existing native calls cần explicit allows.
+- [x] Xác minh config/tests hiện tại; ghi characterization baseline.
+- [x] Định nghĩa identity theo exact server + original tool name; không wildcard/prefix/description matching.
+- [x] Thêm strict policy schema, reject malformed entries/unknown fields; cấu hình thiếu allowlist có nghĩa deny-all.
+- [x] Định nghĩa immutable snapshot và deterministic version/hash; không mutable Set/Map lộ ra cho caller sửa.
+- [x] Evaluator trả allowed/blocked, reason và policy version; policy không nhận generated-code mutation.
+- [x] Tool mới/renamed/catalog refresh không tự được cấp quyền.
+- [x] Ghi migration note: existing native calls cần explicit allows.
 
 ## Verification and acceptance
 
-- [ ] Tests: missing/empty policy deny; exact allow succeeds; cross-server cùng tool không được allow nhầm.
-- [ ] Tests: wildcard/invalid entries/unknown config fields reject; readOnlyHint không cấp quyền.
-- [ ] Tests: snapshot không bị caller mutation; version ổn định cho cùng semantics.
-- [ ] Existing config/import behavior vẫn pass hoặc intentional behavior change được document.
+- [x] Tests: missing/empty policy deny; exact allow succeeds; cross-server cùng tool không được allow nhầm.
+- [x] Tests: wildcard/invalid entries/unknown config fields reject; readOnlyHint không cấp quyền.
+- [x] Tests: snapshot không bị caller mutation; version ổn định cho cùng semantics.
+- [x] Existing config/import behavior vẫn pass hoặc intentional behavior change được document.
 
 ## Handoff
 
@@ -37,7 +37,14 @@ T02 nhận API evaluator/snapshot cụ thể và fixture policy; không tự t�
 
 ## Evidence
 
-Chưa triển khai. Baseline toàn repo: xem README tasks.
+2026-12-12 — TDD evidence:
+
+- RED: viết 5 tests trong `src/policy.test.ts` trước implementation; `npm test` exit 2 vì thiếu `policy.ts` và trường config `policy`.
+- GREEN lần đầu: build phát hiện input type của `startGateway` chưa phân biệt parsed config/defaulted fields; không ép kiểu để bỏ lỗi.
+- Refactor boundary: thêm `ConfigInput` và parse bằng strict schema tại entry point gateway để caller được dùng defaults an toàn.
+- GREEN cuối: `npm test` đạt 13/13 (5 policy + 8 regression), TypeScript strict build pass, không test skip.
+- Snapshot đóng kín Set bằng closure và freeze public API/decision; không `any`, không assertion bypass schema.
+- T01 chỉ tạo primitive; native enforcement/reload chưa có, thuộc T02. Không tuyên bố gateway đã default-deny trước T02.
 
 ## Risks / blockers
 

@@ -11,7 +11,7 @@ import {
   localhostHostValidation,
   localhostOriginValidation,
 } from "@modelcontextprotocol/node";
-import type { Config } from "./config.js";
+import { configSchema, type ConfigInput } from "./config.js";
 
 type Tool = Awaited<ReturnType<Client["listTools"]>>["tools"][number];
 type Limits = { idleTimeoutMs?: number; maxTotalTimeoutMs?: number };
@@ -39,7 +39,8 @@ const publicName = (server: string, tool: string) =>
     .update(JSON.stringify([server, tool]))
     .digest("hex")}`;
 
-export async function startGateway(config: Config, port = 20219) {
+export async function startGateway(input: ConfigInput, port = 20219) {
+  const config = configSchema.parse(input);
   const clients: Client[] = [];
   const downstream = new Set<Server>();
   let entries = new Map<string, Entry>();
