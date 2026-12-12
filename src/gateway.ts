@@ -4,10 +4,7 @@ import {
   Client,
   StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
-import {
-  StdioClientTransport,
-  getDefaultEnvironment,
-} from "@modelcontextprotocol/client/stdio";
+import { StdioClientTransport, DEFAULT_INHERITED_ENV_VARS } from "@modelcontextprotocol/client/stdio";
 import { Server } from "@modelcontextprotocol/server";
 import {
   NodeStreamableHTTPServerTransport,
@@ -17,7 +14,26 @@ import {
 import type { Config } from "./config.js";
 
 type Tool = Awaited<ReturnType<Client["listTools"]>>["tools"][number];
-type Entry = { name: string; original: Tool; client: Client; server: string };
+type Limits = { idleTimeoutMs?: number; maxTotalTimeoutMs?: number };
+type Entry = { name: string; original: Tool; client: Client; server: string; limits: Limits };
+const limitsFor = (spec: Limits) => ({
+  timeout: spec.idleTimeoutMs ?? 60_000,
+  maxTotalTimeout: spec.maxTotalTimeoutMs ?? 300_000,
+});
+function requestDeadline(signal: AbortSignal | undefined, ms: number) {
+  const deadline = AbortSignal.timeout(ms);
+  return signal ? AbortSignal.any([signal, deadline]) : deadline;
+}
+function childEnvironment(spec: { inheritEnv?: string[]; env?: Record<string, string> }) {
+  // The SDK merges its own defaults first; undefined removes unwanted keys at spawn.
+  const env: Record<string, string | undefined> = Object.fromEntries(DEFAULT_INHERITED_ENV_VARS.map((key) => [key, undefined]));
+  for (const key of ["PATH", ...(spec.inheritEnv ?? [])]) {
+    const value = process.env[key];
+    if (value !== undefined) env[key] = value;
+  }
+  // Node's spawn accepts undefined to omit keys; SDK's public type is narrower.
+  return { ...env, ...spec.env } as Record<string, string>;
+}
 const publicName = (server: string, tool: string) =>
   `t_${createHash("sha256")
     .update(JSON.stringify([server, tool]))
@@ -29,7 +45,7 @@ export async function startGateway(config: Config, port = 20219) {
   let entries = new Map<string, Entry>();
   let refreshing = false;
   let refreshRequested = false;
-  const sources: { name: string; client: Client }[] = [];
+  const sources: { name: string; client: Client; limits: Limits }[] = [];
   async function refresh() {
     const next = new Map<string, Entry>();
     for (const source of sources) {
@@ -41,7 +57,7 @@ export async function startGateway(config: Config, port = 20219) {
           throw new Error("Upstream pagination limit exceeded");
         const page = await source.client.listTools(
           cursor ? { cursor } : undefined,
-          { cacheMode: "bypass" },
+          { cacheMode: "bypass", ...limitsFor(source.limits), signal: requestDeadline(undefined, limitsFor(source.limits).maxTotalTimeout) },
         );
         for (const original of page.tools) {
           const name = publicName(source.name, original.name);
@@ -52,6 +68,7 @@ export async function startGateway(config: Config, port = 20219) {
             original,
             client: source.client,
             server: source.name,
+            limits: source.limits,
           });
         }
         cursor = page.nextCursor;
@@ -83,14 +100,14 @@ export async function startGateway(config: Config, port = 20219) {
           ? new StdioClientTransport({
               command: spec.command,
               args: spec.args,
-              env: { ...getDefaultEnvironment(), ...spec.env },
+              env: childEnvironment(spec),
               stderr: "ignore",
             })
           : new StreamableHTTPClientTransport(new URL(spec.url), {
               requestInit: { headers: spec.headers },
             });
       await client.connect(transport);
-      sources.push({ name, client });
+      sources.push({ name, client, limits: { idleTimeoutMs: spec.idleTimeoutMs, maxTotalTimeoutMs: spec.maxTotalTimeoutMs } });
       client.setNotificationHandler("notifications/tools/list_changed", () => {
         refreshRequested = true;
         if (!refreshing) {
@@ -203,19 +220,19 @@ export async function startGateway(config: Config, port = 20219) {
                 ...(forwardedMeta ? { _meta: forwardedMeta } : {}),
               },
               {
-                signal: context.mcpReq.signal,
-                ...(token !== undefined
-                  ? {
-                      onprogress: (progress) => {
-                        void context.mcpReq
-                          .notify({
-                            method: "notifications/progress",
-                            params: { ...progress, progressToken: token },
-                          })
-                          .catch(() => {});
-                      },
-                    }
-                  : {}),
+                ...limitsFor(entry.limits),
+                signal: requestDeadline(context.mcpReq.signal, limitsFor(entry.limits).maxTotalTimeout),
+                resetTimeoutOnProgress: true,
+                onprogress: (progress) => {
+                  if (token !== undefined) {
+                    void context.mcpReq
+                      .notify({
+                        method: "notifications/progress",
+                        params: { ...progress, progressToken: token },
+                      })
+                      .catch(() => {});
+                  }
+                },
               },
             );
           } catch {

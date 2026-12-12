@@ -3,12 +3,18 @@ import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 
 const stringMap = z.record(z.string(), z.string());
+const timeoutFields = {
+  idleTimeoutMs: z.number().int().min(1).max(2147483647).optional(),
+  maxTotalTimeoutMs: z.number().int().min(1).max(2147483647).optional(),
+};
 const stdio = z
   .object({
     transport: z.literal("stdio"),
     command: z.string().min(1),
     args: z.array(z.string()).default([]),
     env: stringMap.optional(),
+    inheritEnv: z.array(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/)).optional(),
+    ...timeoutFields,
   })
   .strict();
 const http = z
@@ -21,6 +27,7 @@ const http = z
         "Expected HTTP(S) URL",
       ),
     headers: stringMap.optional(),
+    ...timeoutFields,
   })
   .strict();
 export const configSchema = z

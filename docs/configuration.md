@@ -1,0 +1,33 @@
+# Configuration và CLI
+
+YAML là nguồn cấu hình runtime độc lập. Schema strict: root chỉ có `servers`; mỗi server dùng một trong hai dạng bên dưới. `servers` mặc định là map rỗng; `args` mặc định là mảng rỗng. Không có cơ chế nội suy biến môi trường được triển khai.
+
+```yaml
+servers:
+  local-example:
+    transport: stdio
+    command: node
+    args: ["/absolute/path/to/example-server.js"]
+    env:
+      MODE: example
+    inheritEnv: [HOME]
+    idleTimeoutMs: 60000
+    maxTotalTimeoutMs: 300000
+  http-example:
+    transport: http
+    url: https://example.invalid/mcp
+    headers:
+      X-Example: placeholder
+```
+
+`command` và tên server không rỗng; `env`/`headers` là map string; `inheritEnv` chứa tên biến hợp lệ. `url` phải là HTTP(S). Timeout là số nguyên 1–2147483647 ms, mặc định idle 60 giây, tổng tối đa 300 giây. Progress reset idle timer; hard deadline độc lập không reset. List tools có timeout cho từng request nhưng không có deadline chung cho toàn bộ pagination hoặc initialization. Child stdio chỉ nhận `PATH`, các biến được chọn qua `inheritEnv`, và `env` tường minh; `env` là literal và ghi đè. Hạn chế truyền secret; file YAML có thể chứa giá trị nhạy cảm nên đặt ngoài version control và giới hạn quyền đọc.
+
+```sh
+node dist/cli.js config validate --input gateway.yaml
+node dist/cli.js config import --from codex --input /path/to/config.toml
+node dist/cli.js config import --from claude --input /path/to/config.json
+node dist/cli.js config import --from claude --input /path/to/config.json --scope /path/to/project
+node dist/cli.js serve --config gateway.yaml --port 20219
+```
+
+Import chỉ in JSON preview và warnings, không ghi file hay chạy upstream. Codex đọc `mcp_servers` trong TOML; Claude đọc `mcpServers` ở root hoặc trong project được chọn chính xác qua `--scope` (scope không hỗ trợ Codex). Parser chỉ chấp nhận tập trường hạn chế và từ chối trường không hỗ trợ; server Codex disabled bị bỏ qua có warning. Giá trị env/header và arguments được redaction, trừ chuỗi có dạng chính xác `${NAME}`; argument cần khôi phục thủ công. URL có thể được biên tập lại; không giả định preview hoàn chỉnh hoặc dùng được ngay. Placeholder `${NAME}` không tự được thay thế khi runtime. Kiểm tra warning và cấu hình trước khi chạy; xem [migration](client-migration.md).

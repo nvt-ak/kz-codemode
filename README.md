@@ -16,6 +16,9 @@ servers:
     args: ["/path/to/server.js"]
     env:
       EXAMPLE: value
+    inheritEnv: [LANG]
+    idleTimeoutMs: 60000
+    maxTotalTimeoutMs: 300000
   remote:
     transport: http
     url: https://example.com/mcp
@@ -43,3 +46,13 @@ Only the explicit file is read. No client configuration is changed, no imported 
 ## Technical spike and limitations
 
 The official MCP v2 SDK is used for clients, server and HTTP transport; tests exercise mock stdio and HTTP upstreams, pagination and native result forwarding. This does not establish behavior for every MCP version, schema dialect, upstream notification race or transport failure. Native input validation and upstream results are handled by the SDK and upstream; there is no independent arbitrary JSON Schema validation layer. Only tools are proxied, not resources or prompts. `search` and `describe` are discovery only. **Code execution is not implemented**: a sandbox escape, resource-limit and isolation spike is required before considering it. No sandbox safety claim is made.
+
+## Upstream isolation and request limits
+
+Stdio children inherit only `PATH` by default. `inheritEnv` explicitly names additional variables copied from the gateway process, while `env` supplies literal values and overrides inherited values. In particular, `HOME`, proxy settings and cloud credentials are not inherited automatically. Some tools require `HOME`, platform-specific variables or proxies; add only what each trusted upstream needs. Passing `HOME` may expose files and credentials accessible to the gateway user: this environment filter is not a filesystem sandbox. Configuration values are not interpolated; keep secrets out of version control.
+
+For each upstream, `idleTimeoutMs` (default 60000) and `maxTotalTimeoutMs` (default 300000) are positive integer milliseconds. Tool progress resets the idle timer, including when the downstream did not request progress; an independent hard deadline cannot be extended by progress. List requests also have both limits, per SDK request; initialization and an entire multi-page listing are not covered by a single total deadline. Cancellation is cooperative and does not prove upstream side effects were rolled back. Calls are not retried by the gateway.
+
+## Design decisions and next steps
+
+Inspired by the Shift audit, native names are deterministic hashes of upstream and original names; native results remain intact, including structured content, metadata and errors. Unsupported schema constructs must be reported explicitly rather than silently weakened when an execution interface is designed. No unisolated `execute` is provided: any future code execution requires a separately designed and reviewed isolation boundary. Future work includes broader cancellation and refresh-race tests, explicit authorization, and deployment/security design; none are implemented or implied by this local prototype.

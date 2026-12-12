@@ -56,3 +56,37 @@ test('connects to an HTTP mock upstream', async () => {
   }
 });
 
+
+
+test('stdio environment is allowlisted and explicit values win', async () => {
+  const fixture = fileURLToPath(new URL('./mock-upstream.js', import.meta.url));
+  process.env.KZ_TEST_SECRET = 'hidden'; process.env.KZ_TEST_ALLOWED = 'inherited'; process.env.KZ_TEST_CONFIGURED = 'parent';
+  const gateway = await startGateway({ servers: { fixture: { transport: 'stdio', command: process.execPath, args: [fixture], inheritEnv: ['KZ_TEST_ALLOWED', 'KZ_TEST_CONFIGURED'], env: { KZ_TEST_CONFIGURED: 'explicit' } } } }, 0);
+  const address = gateway.http.address(); assert(address && typeof address !== 'string');
+  const client = new Client({ name: 'test', version: '1' });
+  try {
+    await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${address.port}/mcp?codemode=false`)));
+    const tool = (await client.listTools()).tools.find(t => t.description === 'example fixture'); assert(tool);
+    const result = await client.callTool({ name: tool.name, arguments: { value: 'env' } });
+    assert.deepEqual(JSON.parse((result.content as { text: string }[])[0].text), { secret: null, allowed: 'inherited', configured: 'explicit', home: null });
+  } finally { await client.close(); await gateway.close(); delete process.env.KZ_TEST_SECRET; delete process.env.KZ_TEST_ALLOWED; delete process.env.KZ_TEST_CONFIGURED; }
+});
+
+test('cyclic upstream pagination fails bootstrap', async () => {
+  const fixture = fileURLToPath(new URL('./mock-upstream.js', import.meta.url));
+  await assert.rejects(startGateway({ servers: { fixture: { transport: 'stdio', command: process.execPath, args: [fixture], env: { FIXTURE_CYCLE: 'yes' } } } }, 0), /pagination|cursor repeated/);
+});
+
+test('progress resets idle timeout but cannot extend hard deadline', async () => {
+  const fixture = fileURLToPath(new URL('./mock-upstream.js', import.meta.url));
+  const gateway = await startGateway({ servers: { fixture: { transport: 'stdio', command: process.execPath, args: [fixture], idleTimeoutMs: 100, maxTotalTimeoutMs: 180 } } }, 0);
+  const address = gateway.http.address(); assert(address && typeof address !== 'string');
+  const client = new Client({ name: 'test', version: '1' });
+  try {
+    await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${address.port}/mcp?codemode=false`)));
+    const tool = (await client.listTools()).tools.find(t => t.description === 'example fixture'); assert(tool);
+    let progress = 0; const started = Date.now();
+    await assert.rejects(client.callTool({ name: tool.name, arguments: { value: 'slow' } }, { onprogress: () => { progress++; } }), /Upstream tool call failed/);
+    assert(progress >= 2); assert(Date.now() - started < 800);
+  } finally { await client.close(); await gateway.close(); }
+});
