@@ -145,7 +145,7 @@ realTest("runner cannot turn caught malformed call into success", async () => {
     upstreams: upstreams({ callTool: async () => ({ content: [] }) }),
   });
   assert.equal(result.output.status, "failed");
-  assert.equal(result.output.error?.code, "TOOL_ERROR");
+  assert.equal(result.output.error?.code, "TRANSPORT_ERROR");
   assert.equal(result.state.terminal, true);
   assert.equal(result.state.callsCount, 0);
 });

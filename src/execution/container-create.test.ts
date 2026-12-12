@@ -173,6 +173,21 @@ test("abort signal during create reconciles, cleans up owned container, and reje
   );
   assert(commands.some((x) => x[0] === "rm" && x[1] === "-f"));
 });
+test("abort with failed removal retains cleanup for retry", async () => {
+  const controller = new AbortController();
+  controller.abort();
+  let token = "", name = "";
+  await assert.rejects(createOwnedContainer("sha256:" + "b".repeat(64), [], async (args) => {
+    if (args[0] === "create") {
+      token = args[args.indexOf("--label") + 1].split("=")[1];
+      name = args[args.indexOf("--name") + 1];
+      throw new Error("aborted");
+    }
+    if (args[0] === "rm") throw new Error("failed removal");
+    return { code: 0, stdout: JSON.stringify({ Id: id, Name: `/${name}`, Config: { Labels: { "kz-codemode.owner": token, "kz-codemode.sandbox": "true" } } }), stderr: "" };
+  }, { signal: controller.signal }), (error: any) => error.cleanup_pending === true);
+});
+
 test("abort signal during create with uncertain container state returns ContainerCleanupPending", async () => {
   const controller = new AbortController();
   controller.abort();

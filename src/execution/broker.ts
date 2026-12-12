@@ -209,6 +209,7 @@ export class CapabilityBroker {
 
   timeout(reason = "Execution timed out"): void {
     if (this.stateManager.getState().terminal) return;
+    this.abortController.abort();
     this.stateManager.timeout(reason);
     for (const item of this.queue) {
       item.reject(new ExecutionError("TIMEOUT", reason));

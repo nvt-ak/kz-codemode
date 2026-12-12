@@ -3,9 +3,50 @@ import { dockerCommand, type DockerCommand } from "./container-lifecycle.js";
 
 export class ContainerCleanupPending extends Error {
   readonly cleanup_pending = true;
-  constructor(readonly nameHint: string) {
+  constructor(
+    readonly nameHint: string,
+    readonly recover: () => Promise<string>,
+  ) {
     super(`Container creation unresolved; cleanup pending for ${nameHint}`);
   }
+}
+
+export async function inspectOwnedContainer(
+  name: string,
+  token: string,
+  command: DockerCommand,
+): Promise<string> {
+  const inspection = await command(["inspect", name]);
+  if (inspection.code !== 0) {
+    throw new Error("Owned container not found");
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(inspection.stdout);
+  } catch {
+    throw new Error("Invalid container inspection output");
+  }
+  const entry = Array.isArray(parsed) ? parsed[0] : parsed;
+  const obj =
+    entry && typeof entry === "object"
+      ? (entry as {
+          Id?: unknown;
+          Name?: unknown;
+          Config?: { Labels?: Record<string, string> };
+        })
+      : undefined;
+
+  if (
+    !obj ||
+    typeof obj.Id !== "string" ||
+    !/^[a-f0-9]{64}$/.test(obj.Id) ||
+    obj.Name !== `/${name}` ||
+    obj.Config?.Labels?.["kz-codemode.owner"] !== token ||
+    obj.Config?.Labels?.["kz-codemode.sandbox"] !== "true"
+  ) {
+    throw new Error("Container ownership mismatch");
+  }
+  return obj.Id;
 }
 
 export async function createOwnedContainer(
@@ -68,10 +109,28 @@ export async function createOwnedContainer(
           await new Promise((resolve) => setTimeout(resolve, 100));
       }
       if (recoveredId) {
-        await command(["rm", "-f", recoveredId]).catch(() => {});
+        let cleaned = false;
+        for (let attempt = 0; attempt < 2; attempt++) {
+          try {
+            await command(["rm", "-f", recoveredId]);
+          } catch {}
+          try {
+            const inspection = await command(["inspect", recoveredId]);
+            if (inspection.code !== 0 || /no such (object|container)/i.test(inspection.stderr)) {
+              cleaned = true;
+              break;
+            }
+          } catch {
+            cleaned = true;
+            break;
+          }
+        }
+        if (!cleaned) {
+          throw new ContainerCleanupPending(name, () => inspectOwnedContainer(name, token, command));
+        }
         throw options?.signal?.reason ?? new Error("Aborted");
       }
-      throw new ContainerCleanupPending(name);
+      throw new ContainerCleanupPending(name, () => inspectOwnedContainer(name, token, command));
     }
     /* Reconcile a potentially accepted daemon request. */
   }
@@ -148,5 +207,5 @@ export async function createOwnedContainer(
     }
     if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 100));
   }
-  throw new ContainerCleanupPending(name);
+  throw new ContainerCleanupPending(name, () => inspectOwnedContainer(name, token, command));
 }

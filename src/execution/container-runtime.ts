@@ -4,31 +4,52 @@ export type ActiveExecutionHandle = {
 };
 
 export class ContainerRuntime {
-  private readonly activeHandles = new Set<ActiveExecutionHandle>();
+  private readonly activeHandles = new Map<ActiveExecutionHandle, object>();
+  private readonly closing = new Map<
+    ActiveExecutionHandle,
+    { registration: object; promise: Promise<void> }
+  >();
 
   register(handle: ActiveExecutionHandle): () => void {
-    this.activeHandles.add(handle);
+    const registration = {};
+    this.activeHandles.set(handle, registration);
     let unregistered = false;
     return () => {
       if (!unregistered) {
         unregistered = true;
-        this.activeHandles.delete(handle);
+        if (this.activeHandles.get(handle) === registration) {
+          this.activeHandles.delete(handle);
+        }
       }
     };
   }
 
   async closeAll(): Promise<void> {
-    const handles = [...this.activeHandles];
-    this.activeHandles.clear();
     const results = await Promise.allSettled(
-      handles.map(async (handle) => {
-        await handle.close();
+      [...this.activeHandles].map(([handle, registration]) => {
+        const existing = this.closing.get(handle);
+        if (existing?.registration === registration) return existing.promise;
+
+        const promise = Promise.resolve()
+          .then(() => handle.close())
+          .then(() => {
+            if (this.activeHandles.get(handle) === registration) {
+              this.activeHandles.delete(handle);
+            }
+          })
+          .finally(() => {
+            if (this.closing.get(handle)?.promise === promise) {
+              this.closing.delete(handle);
+            }
+          });
+        this.closing.set(handle, { registration, promise });
+        return promise;
       }),
     );
     const failed = results.filter((r) => r.status === "rejected");
     if (failed.length > 0) {
       throw new AggregateError(
-        failed.map((r) => (r as PromiseRejectedResult).reason),
+        failed.map((r) => r.reason),
         "Container runtime closeAll failed",
       );
     }

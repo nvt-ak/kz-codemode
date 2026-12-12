@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from "child_process";
+import { StringDecoder } from "string_decoder";
 import {
   ExecutionError,
   type ExecutionOutput,
@@ -6,6 +7,7 @@ import {
   type ExecutionId,
 } from "./types.js";
 import type { BrokerRequest, BrokerCallResult } from "./broker.js";
+import { parseContainerProtocolLine } from "./container-protocol.js";
 import {
   createOwnedContainer,
   ContainerCleanupPending,
@@ -100,7 +102,8 @@ export async function runInContainer(
   options: ContainerRunOptions,
 ): Promise<ExecutionOutput> {
   const command = options.dockerCommand ?? dockerCommand;
-  if (!options.image)
+  const imageName = options.image;
+  if (!imageName)
     throw new ExecutionError(
       "TRANSPORT_ERROR",
       "An explicit sandbox image is required",
@@ -109,29 +112,74 @@ export async function runInContainer(
   const memoryLimitBytes = options.memoryLimitBytes || 64 * 1024 * 1024;
   const memoryMb = Math.ceil(memoryLimitBytes / (1024 * 1024));
 
+  // Pre-serialize init payload before Docker / image resolution / runtime registration
+  let initPayload: string;
+  try {
+    initPayload =
+      JSON.stringify({
+        executionId: options.executionId,
+        script: options.script,
+        ...(options.arguments !== undefined
+          ? { arguments: options.arguments }
+          : {}),
+        timeoutMs,
+        memoryLimitBytes,
+        ...(options.maxPendingCalls !== undefined
+          ? { maxPendingCalls: options.maxPendingCalls }
+          : {}),
+      }) + "\n";
+  } catch (error) {
+    return {
+      status: "failed",
+      truncations: [],
+      totalBytes: 0,
+      error: {
+        code: "TRANSPORT_ERROR",
+        message: error instanceof Error ? error.message : "Failed to serialize execution payload",
+      },
+    };
+  }
+
   const lifecycle = new ContainerLifecycle(command);
   const runtimeAbortController = new AbortController();
   const effectiveSignal = options.signal
     ? AbortSignal.any([options.signal, runtimeAbortController.signal])
     : runtimeAbortController.signal;
+
   let cleanupPromise: Promise<void> | undefined;
+  let ownedId: string | undefined;
+  const cleanupContainer = (): Promise<void> => {
+    if (!ownedId) return cleanupPromise ?? Promise.resolve();
+    if (!cleanupPromise) {
+      const attempt = lifecycle.cleanup(ownedId);
+      cleanupPromise = attempt;
+      void attempt.catch(() => {
+        if (cleanupPromise === attempt) cleanupPromise = undefined;
+      });
+    }
+    return cleanupPromise;
+  };
   let unregisterRuntime: (() => void) | undefined;
-  let executionDone: Promise<void> | undefined;
+  let finishExecution!: (output: ExecutionOutput) => void;
+  const executionDone = new Promise<ExecutionOutput>((resolve) => {
+    finishExecution = resolve;
+  });
+
   if (options.runtime) {
     unregisterRuntime = options.runtime.register({
       signal: effectiveSignal,
       close: async () => {
         runtimeAbortController.abort(new Error("Container runtime closed"));
         await executionDone;
-        await cleanupPromise;
+        await cleanupContainer();
       },
     });
   }
 
-  let ownedId: string;
+  const executeLifecycle = async (): Promise<ExecutionOutput> => {
   try {
     const image = await resolveContainerImage(
-      options.image,
+      imageName,
       options.expectedImageId,
       command,
       { signal: effectiveSignal },
@@ -145,8 +193,9 @@ export async function runInContainer(
     ownedId = created.id;
     lifecycle.track(ownedId);
   } catch (error) {
-    unregisterRuntime?.();
     if (error instanceof ContainerCleanupPending) {
+      cleanupPromise = Promise.reject(error);
+      void cleanupPromise.catch(() => {});
       return {
         status: "failed",
         truncations: [],
@@ -187,11 +236,6 @@ export async function runInContainer(
 
   const dockerArgs = ["start", "-a", "-i", ownedId];
 
-  const cleanupContainer = () => {
-    cleanupPromise ??= lifecycle.cleanup(ownedId);
-    // The final await below reports cleanup failure; prevent an interim unhandled rejection.
-    void cleanupPromise.catch(() => undefined);
-  };
   const executionPromise = new Promise<ExecutionOutput>((resolve) => {
     let child: ChildProcess;
     const spawnCommand = options.spawnFn || spawn;
@@ -221,9 +265,11 @@ export async function runInContainer(
       return;
     }
 
+    const decoder = new StringDecoder("utf8");
     let stdoutBuffer = "";
     let stdoutTotalBytes = 0;
     let stderrBuffer = "";
+    let stderrTotalBytes = 0;
     let settled = false;
     const stdin = child.stdin;
     const onStdinError = (err: Error) => {
@@ -236,11 +282,17 @@ export async function runInContainer(
         child.kill("SIGKILL");
       } catch {}
       cleanupContainer();
+      const isCancelled =
+        effectiveSignal.aborted ||
+        err.message.toLowerCase().includes("abort");
       resolve({
-        status: "failed",
+        status: isCancelled ? "cancelled" : "failed",
         truncations: [],
         totalBytes: 0,
-        error: { code: "TRANSPORT_ERROR", message: err.message },
+        error: {
+          code: isCancelled ? "CANCELLED" : "TRANSPORT_ERROR",
+          message: err.message,
+        },
       });
     };
     stdin?.on("error", onStdinError);
@@ -344,8 +396,10 @@ export async function runInContainer(
     });
 
     child.stderr?.on("data", (data: Buffer) => {
+      if (settled) return;
+      stderrTotalBytes += data.length;
       stderrBuffer += data.toString();
-      if (stderrBuffer.length > MAX_OUTPUT_BYTES) {
+      if (stderrTotalBytes > MAX_OUTPUT_BYTES) {
         if (!settled) {
           settled = true;
           clearTimeout(timer);
@@ -359,7 +413,7 @@ export async function runInContainer(
           resolve({
             status: "failed",
             truncations: [],
-            totalBytes: stderrBuffer.length,
+            totalBytes: stderrTotalBytes,
             error: {
               code: "OUTPUT_LIMIT",
               message: "Container stderr exceeded 1MB output limit",
@@ -370,9 +424,9 @@ export async function runInContainer(
     });
 
     child.stdout?.on("data", (data: Buffer) => {
-      const chunk = data.toString();
+      if (settled) return;
       stdoutTotalBytes += data.length;
-      stdoutBuffer += chunk;
+      stdoutBuffer += decoder.write(data);
       if (stdoutTotalBytes > MAX_OUTPUT_BYTES) {
         if (!settled) {
           settled = true;
@@ -401,124 +455,105 @@ export async function runInContainer(
       stdoutBuffer = lines.pop() || "";
 
       for (const line of lines) {
+        if (settled) break;
         if (!line.trim()) continue;
+        let parsedMsg: ReturnType<typeof parseContainerProtocolLine>;
         try {
-          const msg = JSON.parse(line) as {
-            type?: string;
-            executionId?: string;
-            callId?: string;
-            server?: string;
-            tool?: string;
-            arguments?: Record<string, unknown>;
-            success?: boolean;
-            result?: unknown;
-            error?: SerializedError;
+          parsedMsg = parseContainerProtocolLine(line);
+        } catch (err) {
+          if (!settled) {
+            settled = true;
+            clearTimeout(timer);
+            if (abortHandler) {
+              effectiveSignal.removeEventListener("abort", abortHandler);
+            }
+            try {
+              child.kill("SIGKILL");
+            } catch {}
+            cleanupContainer();
+            resolve({
+              status: "failed",
+              truncations: [],
+              totalBytes: stdoutTotalBytes,
+              error: {
+                code: "TRANSPORT_ERROR",
+                message: err instanceof Error ? err.message : "Malformed container protocol message",
+              },
+            });
+          }
+          return;
+        }
+
+        if ("type" in parsedMsg && parsedMsg.type === "call") {
+          const req: BrokerRequest = {
+            executionId: options.executionId,
+            server: parsedMsg.server,
+            tool: parsedMsg.tool,
+            ...(parsedMsg.arguments !== undefined
+              ? { arguments: parsedMsg.arguments }
+              : {}),
           };
 
-          if (msg.type === "call") {
-            if (
-              typeof msg.callId !== "string" ||
-              !msg.callId ||
-              typeof msg.server !== "string" ||
-              typeof msg.tool !== "string"
-            ) {
-              if (!settled) {
-                settled = true;
-                clearTimeout(timer);
-                if (abortHandler) {
-                  effectiveSignal.removeEventListener("abort", abortHandler);
-                }
-                try {
-                  child.kill("SIGKILL");
-                } catch {}
-                cleanupContainer();
-                resolve({
-                  status: "failed",
-                  truncations: [],
-                  totalBytes: stdoutTotalBytes,
-                  error: {
-                    code: "TOOL_ERROR",
-                    message: "Malformed IPC call frame from sandbox",
-                  },
-                });
-              }
-              return;
+          options
+            .onCall(req)
+            .then((res) => {
+              const responseLine =
+                JSON.stringify({
+                  callId: parsedMsg.callId,
+                  success: res.success,
+                  ...(res.result !== undefined ? { result: res.result } : {}),
+                  ...(res.error ? { error: res.error } : {}),
+                }) + "\n";
+              writeFrame(responseLine);
+            })
+            .catch((err) => {
+              const errResult: SerializedError =
+                err instanceof ExecutionError
+                  ? err.toJSON()
+                  : {
+                      code: "TOOL_ERROR",
+                      message:
+                        err instanceof Error ? err.message : String(err),
+                    };
+              const responseLine =
+                JSON.stringify({
+                  callId: parsedMsg.callId,
+                  success: false,
+                  error: errResult,
+                }) + "\n";
+              writeFrame(responseLine);
+            });
+        } else if ("success" in parsedMsg) {
+          if (!settled) {
+            settled = true;
+            clearTimeout(timer);
+            if (abortHandler) {
+              effectiveSignal.removeEventListener("abort", abortHandler);
             }
-            const req: BrokerRequest = {
-              executionId: options.executionId,
-              server: msg.server,
-              tool: msg.tool,
-              ...(msg.arguments !== undefined
-                ? { arguments: msg.arguments }
-                : {}),
-            };
+            try {
+              child.kill("SIGTERM");
+            } catch {}
+            cleanupContainer();
 
-            options
-              .onCall(req)
-              .then((res) => {
-                const responseLine =
-                  JSON.stringify({
-                    callId: msg.callId,
-                    success: res.success,
-                    ...(res.result !== undefined ? { result: res.result } : {}),
-                    ...(res.error ? { error: res.error } : {}),
-                  }) + "\n";
-                writeFrame(responseLine);
-              })
-              .catch((err) => {
-                const errResult: SerializedError =
-                  err instanceof ExecutionError
-                    ? err.toJSON()
-                    : {
-                        code: "TOOL_ERROR",
-                        message:
-                          err instanceof Error ? err.message : String(err),
-                      };
-                const responseLine =
-                  JSON.stringify({
-                    callId: msg.callId,
-                    success: false,
-                    error: errResult,
-                  }) + "\n";
-                writeFrame(responseLine);
+            if (parsedMsg.success) {
+              resolve({
+                status: "succeeded",
+                result: parsedMsg.result,
+                truncations: [],
+                totalBytes:
+                  parsedMsg.result !== undefined
+                    ? Buffer.byteLength(JSON.stringify(parsedMsg.result))
+                    : 0,
               });
-          } else if (msg.success !== undefined) {
-            if (!settled) {
-              settled = true;
-              clearTimeout(timer);
-              if (abortHandler) {
-                effectiveSignal.removeEventListener("abort", abortHandler);
-              }
-              try {
-                child.kill("SIGTERM");
-              } catch {}
-              cleanupContainer();
-
-              if (msg.success) {
-                resolve({
-                  status: "succeeded",
-                  result: msg.result,
-                  truncations: [],
-                  totalBytes:
-                    msg.result !== undefined
-                      ? JSON.stringify(msg.result).length
-                      : 0,
-                });
-              } else {
-                resolve({
-                  status: "failed",
-                  error: msg.error || {
-                    code: "TOOL_ERROR",
-                    message: "Unknown execution error",
-                  },
-                  truncations: [],
-                  totalBytes: 0,
-                });
-              }
+            } else {
+              resolve({
+                status: "failed",
+                error: parsedMsg.error,
+                truncations: [],
+                totalBytes: 0,
+              });
             }
           }
-        } catch {
-          // Ignore parse errors on partial stdout
         }
       }
     });
@@ -555,43 +590,52 @@ export async function runInContainer(
       }
     });
 
-    const initPayload =
-      JSON.stringify({
-        executionId: options.executionId,
-        script: options.script,
-        ...(options.arguments !== undefined
-          ? { arguments: options.arguments }
-          : {}),
-        timeoutMs,
-        memoryLimitBytes,
-        ...(options.maxPendingCalls !== undefined
-          ? { maxPendingCalls: options.maxPendingCalls }
-          : {}),
-      }) + "\n";
-
     writeFrame(initPayload);
   });
-  executionDone = executionPromise.then(() => undefined);
+
+  const execution = await executionPromise;
   try {
-    const execution = await executionPromise;
-    cleanupContainer();
+    await cleanupContainer();
+    return execution;
+  } catch (error) {
+    return {
+      status: "failed",
+      truncations: execution.truncations,
+      totalBytes: execution.totalBytes,
+      error: {
+        code: "TRANSPORT_ERROR",
+        message:
+          error instanceof Error ? error.message : "Container cleanup failed",
+        details: { cleanup: "pending" },
+      },
+    };
+  }
+  };
+
+  try {
+    const output = await executeLifecycle();
+    finishExecution(output);
+    return output;
+  } catch (error) {
+    let cleanupFailed = false;
     try {
-      await cleanupPromise;
-      return execution;
-    } catch (error) {
-      return {
-        status: "failed",
-        truncations: execution.truncations,
-        totalBytes: execution.totalBytes,
-        error: {
-          code: "TRANSPORT_ERROR",
-          message:
-            error instanceof Error ? error.message : "Container cleanup failed",
-          details: { cleanup: "pending" },
-        },
-      };
+      await cleanupContainer();
+    } catch {
+      cleanupFailed = true;
     }
+    const output: ExecutionOutput = {
+      status: "failed",
+      truncations: [],
+      totalBytes: 0,
+      error: {
+        code: "TRANSPORT_ERROR",
+        message: error instanceof Error ? error.message : "Container execution failed",
+        ...(cleanupFailed ? { details: { cleanup: "pending" } } : {}),
+      },
+    };
+    finishExecution(output);
+    return output;
   } finally {
-    unregisterRuntime?.();
+    if (!ownedId || lifecycle.activeIds().length === 0) unregisterRuntime?.();
   }
 }

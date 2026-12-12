@@ -25,7 +25,15 @@ export type CodeExecutionOptions = Readonly<{
   signal?: AbortSignal;
 }>;
 
-export async function executeCode(options: CodeExecutionOptions): Promise<{
+export type ExecutionDependencies = Readonly<{
+  runInContainer?: typeof runInContainer;
+}>;
+
+/** @internal */
+export async function executeCodeWithDependencies(
+  options: CodeExecutionOptions,
+  deps: ExecutionDependencies = {},
+): Promise<{
   output: ExecutionOutput;
   trace: ReturnType<ExecutionTraceBuilder["finalize"]>;
   state: ReturnType<ExecutionStateManager["getState"]>;
@@ -50,40 +58,67 @@ export async function executeCode(options: CodeExecutionOptions): Promise<{
   });
 
   const pending = new Set<Promise<unknown>>();
-  let output = await runInContainer({
-    executionId: options.executionId,
-    script: options.script,
-    ...(options.arguments !== undefined
-      ? { arguments: options.arguments }
-      : {}),
-    image: options.image,
-    expectedImageId: options.expectedImageId,
-    maxPendingCalls: options.maxPendingCalls,
-    runtime: options.runtime,
-    timeoutMs: options.timeoutMs,
-    memoryLimitBytes: options.memoryLimitBytes,
-    signal: options.signal,
-    onCall: async (req) => {
-      const call = broker.invokeTrusted(req);
-      pending.add(call);
-      try {
-        const res = await call;
-        return {
-          callId: res.callId,
-          success: res.success,
-          ...(res.result !== undefined ? { result: res.result } : {}),
-          ...(res.error ? { error: res.error } : {}),
-          outputBytes: res.outputBytes,
-          ...(res.truncation ? { truncation: res.truncation } : {}),
-        };
-      } finally {
-        pending.delete(call);
-      }
-    },
-  });
+  const runFn = deps.runInContainer || runInContainer;
+  let output: ExecutionOutput;
+  try {
+    output = await runFn({
+      executionId: options.executionId,
+      script: options.script,
+      ...(options.arguments !== undefined
+        ? { arguments: options.arguments }
+        : {}),
+      image: options.image,
+      expectedImageId: options.expectedImageId,
+      maxPendingCalls: options.maxPendingCalls,
+      runtime: options.runtime,
+      timeoutMs: options.timeoutMs,
+      memoryLimitBytes: options.memoryLimitBytes,
+      signal: options.signal,
+      onCall: async (req) => {
+        const call = broker.invokeTrusted(req);
+        pending.add(call);
+        try {
+          const res = await call;
+          return {
+            callId: res.callId,
+            success: res.success,
+            ...(res.result !== undefined ? { result: res.result } : {}),
+            ...(res.error ? { error: res.error } : {}),
+            outputBytes: res.outputBytes,
+            ...(res.truncation ? { truncation: res.truncation } : {}),
+          };
+        } finally {
+          pending.delete(call);
+        }
+      },
+    });
+  } catch (err: unknown) {
+    output = {
+      status: "failed",
+      truncations: [],
+      totalBytes: 0,
+      error: {
+        code: "TRANSPORT_ERROR",
+        message: err instanceof Error ? err.message : String(err),
+      },
+    };
+  }
+
+  const brokerStateBefore = broker.getState();
+
+  if (output.status === "cancelled") {
+    broker.cancel(output.error?.message);
+  } else if (output.status === "timed_out") {
+    broker.timeout(output.error?.message);
+  } else if (brokerStateBefore.status !== "blocked") {
+    if (pending.size > 0) {
+      broker.failPendingCalls(output.error);
+    } else if (output.error) {
+      stateManager.failExecution(output.error);
+    }
+  }
 
   if (pending.size > 0) {
-    broker.failPendingCalls(output.error);
     await Promise.allSettled([...pending]);
   }
 
@@ -95,15 +130,21 @@ export async function executeCode(options: CodeExecutionOptions): Promise<{
       ...(brokerState.error ? { error: brokerState.error } : {}),
       result: undefined,
     };
-  } else if (output.error) {
-    stateManager.failExecution(output.error);
   }
 
   if (output.status === "cancelled") {
     stateManager.cancel(output.error?.message);
   } else if (output.status === "timed_out") {
     stateManager.timeout(output.error?.message);
-  } else if (output.status === "succeeded" && output.result !== undefined) {
+  } else if (
+    output.status === "failed" &&
+    !stateManager.getState().terminal &&
+    output.error
+  ) {
+    stateManager.failExecution(output.error);
+  }
+
+  if (output.status === "succeeded" && output.result !== undefined) {
     try {
       stateManager.validateOutputBytes(output.result);
     } catch (err: unknown) {
@@ -120,6 +161,7 @@ export async function executeCode(options: CodeExecutionOptions): Promise<{
         error: serializedErr,
         result: undefined,
       };
+      stateManager.failExecution(serializedErr);
     }
   }
 
@@ -135,4 +177,12 @@ export async function executeCode(options: CodeExecutionOptions): Promise<{
   const state = stateManager.getState();
 
   return { output, trace, state };
+}
+
+export async function executeCode(options: CodeExecutionOptions): Promise<{
+  output: ExecutionOutput;
+  trace: ReturnType<ExecutionTraceBuilder["finalize"]>;
+  state: ReturnType<ExecutionStateManager["getState"]>;
+}> {
+  return executeCodeWithDependencies(options, {});
 }

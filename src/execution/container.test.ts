@@ -214,7 +214,184 @@ test('stdin write errors become transport failures', async () => {
   const result = await runInContainer({
     image: 'sandbox-test', dockerCommand: mockDocker(),
     executionId: 'write-error', script: '', onCall: async () => ({ callId: 'c', success: true, outputBytes: 0 }),
-    spawnFn: (() => child) as any,
+    spawnFn: (() => child) as unknown as Parameters<typeof runInContainer>[0]['spawnFn'],
   });
   assert.equal(result.error?.code, 'TRANSPORT_ERROR');
+});
+
+test('final+call same chunk ignores subsequent call frame', async () => {
+  const child = new MockChildProcess();
+  let callCount = 0;
+  const resultPromise = runInContainer({
+    image: 'sandbox-test', dockerCommand: mockDocker(),
+    executionId: 'final-call-chunk', script: '',
+    onCall: async () => {
+      callCount++;
+      return { callId: 'c1', success: true, outputBytes: 0 };
+    },
+    spawnFn: (() => {
+      setImmediate(() => {
+        const chunk = JSON.stringify({ success: true, result: 'done' }) + '\n' +
+                      JSON.stringify({ type: 'call', callId: 'c1', server: 's', tool: 't', arguments: {} }) + '\n';
+        child.stdout.emit('data', Buffer.from(chunk));
+      });
+      return child;
+    }) as unknown as Parameters<typeof runInContainer>[0]['spawnFn'],
+  });
+  const output = await resultPromise;
+  assert.equal(output.status, 'succeeded');
+  assert.equal(callCount, 0);
+});
+
+test('later chunk after success ignores subsequent stdout data', async () => {
+  const child = new MockChildProcess();
+  let callCount = 0;
+  const resultPromise = runInContainer({
+    image: 'sandbox-test', dockerCommand: mockDocker(),
+    executionId: 'later-chunk', script: '',
+    onCall: async () => {
+      callCount++;
+      return { callId: 'c1', success: true, outputBytes: 0 };
+    },
+    spawnFn: (() => {
+      setImmediate(() => {
+        child.stdout.emit('data', Buffer.from(JSON.stringify({ success: true, result: 'ok' }) + '\n'));
+        setImmediate(() => {
+          child.stdout.emit('data', Buffer.from(JSON.stringify({ type: 'call', callId: 'c2', server: 's', tool: 't', arguments: {} }) + '\n'));
+        });
+      });
+      return child;
+    }) as unknown as Parameters<typeof runInContainer>[0]['spawnFn'],
+  });
+  const output = await resultPromise;
+  assert.equal(output.status, 'succeeded');
+  assert.equal(callCount, 0);
+});
+
+test('call after cancellation or timeout is ignored', async () => {
+  const child = new MockChildProcess();
+  const controller = new AbortController();
+  let callCount = 0;
+  const resultPromise = runInContainer({
+    image: 'sandbox-test', dockerCommand: mockDocker(),
+    executionId: 'call-after-cancel', script: '',
+    signal: controller.signal,
+    onCall: async () => {
+      callCount++;
+      return { callId: 'c1', success: true, outputBytes: 0 };
+    },
+    spawnFn: (() => {
+      setImmediate(() => {
+        controller.abort();
+        child.stdout.emit('data', Buffer.from(JSON.stringify({ type: 'call', callId: 'c1', server: 's', tool: 't', arguments: {} }) + '\n'));
+      });
+      return child;
+    }) as unknown as Parameters<typeof runInContainer>[0]['spawnFn'],
+  });
+  const output = await resultPromise;
+  assert.equal(output.status, 'cancelled');
+  assert.equal(callCount, 0);
+});
+
+test('split Unicode result across chunk boundaries decodes correctly and measures byteLength', async () => {
+  const child = new MockChildProcess();
+  const emoji = '🚀✨';
+  const resultPromise = runInContainer({
+    image: 'sandbox-test',
+    dockerCommand: mockDocker(),
+    executionId: 'split-unicode',
+    script: '',
+    onCall: async () => ({ callId: 'c', success: true, outputBytes: 0 }),
+    spawnFn: (() => {
+      setImmediate(() => {
+        const fullJson = JSON.stringify({ success: true, result: emoji }) + '\n';
+        const fullBuf = Buffer.from(fullJson, 'utf8');
+        const chunk1 = fullBuf.subarray(0, 2);
+        const chunk2 = fullBuf.subarray(2);
+        child.stdout.emit('data', chunk1);
+        setImmediate(() => {
+          child.stdout.emit('data', chunk2);
+        });
+      });
+      return child;
+    }) as unknown as Parameters<typeof runInContainer>[0]['spawnFn'],
+  });
+  const output = await resultPromise;
+  assert.equal(output.status, 'succeeded');
+  assert.equal(output.result, emoji);
+  assert.equal(output.totalBytes, Buffer.byteLength(JSON.stringify(emoji)));
+});
+
+test('call arguments containing Unicode are passed correctly to onCall', async () => {
+  const child = new MockChildProcess();
+  let receivedArgs: unknown;
+  const unicodeText = '你好世界 🚀';
+  const resultPromise = runInContainer({
+    image: 'sandbox-test',
+    dockerCommand: mockDocker(),
+    executionId: 'unicode-args',
+    script: '',
+    onCall: async (req) => {
+      receivedArgs = req.arguments;
+      return { callId: 'c1', success: true, result: 'ok', outputBytes: 0 };
+    },
+    spawnFn: (() => {
+      setImmediate(() => {
+        const callFrame = JSON.stringify({
+          type: 'call',
+          callId: 'c1',
+          server: 's',
+          tool: 't',
+          arguments: { text: unicodeText },
+        }) + '\n' + JSON.stringify({ success: true, result: 'done' }) + '\n';
+        child.stdout.emit('data', Buffer.from(callFrame, 'utf8'));
+      });
+      return child;
+    }) as unknown as Parameters<typeof runInContainer>[0]['spawnFn'],
+  });
+  const output = await resultPromise;
+  assert.equal(output.status, 'succeeded');
+  assert.deepEqual(receivedArgs, { text: unicodeText });
+});
+
+test('stderr raw-byte cap enforces OUTPUT_LIMIT with correct byte length', async () => {
+  const child = new MockChildProcess();
+  const resultPromise = runInContainer({
+    image: 'sandbox-test',
+    dockerCommand: mockDocker(),
+    executionId: 'stderr-bytes-cap',
+    script: '',
+    onCall: async () => ({ callId: 'c', success: true, outputBytes: 0 }),
+    spawnFn: (() => {
+      setImmediate(() => {
+        const excessBuf = Buffer.alloc(1024 * 1024 + 10, 0x61);
+        child.stderr.emit('data', excessBuf);
+      });
+      return child;
+    }) as unknown as Parameters<typeof runInContainer>[0]['spawnFn'],
+  });
+  const output = await resultPromise;
+  assert.equal(output.status, 'failed');
+  assert.equal(output.error?.code, 'OUTPUT_LIMIT');
+  assert.equal(output.totalBytes, 1024 * 1024 + 10);
+});
+
+test('malformed protocol frame on stdout terminates execution with TRANSPORT_ERROR', async () => {
+  const child = new MockChildProcess();
+  const resultPromise = runInContainer({
+    image: 'sandbox-test',
+    dockerCommand: mockDocker(),
+    executionId: 'malformed-frame',
+    script: '',
+    onCall: async () => ({ callId: 'c', success: true, outputBytes: 0 }),
+    spawnFn: (() => {
+      setImmediate(() => {
+        child.stdout.emit('data', Buffer.from('invalid-json-line\n', 'utf8'));
+      });
+      return child;
+    }) as unknown as Parameters<typeof runInContainer>[0]['spawnFn'],
+  });
+  const output = await resultPromise;
+  assert.equal(output.status, 'failed');
+  assert.equal(output.error?.code, 'TRANSPORT_ERROR');
 });
