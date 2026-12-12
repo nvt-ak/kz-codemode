@@ -1,0 +1,58 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import { startGateway } from './gateway.js';
+import { createServer } from 'node:http';
+import { randomUUID } from 'node:crypto';
+import { Server } from '@modelcontextprotocol/server';
+import { NodeStreamableHTTPServerTransport } from '@modelcontextprotocol/node';
+
+test('proxy discovers paginated upstream tools and preserves native result', async () => {
+  const fixture = fileURLToPath(new URL('./mock-upstream.js', import.meta.url));
+  const gateway = await startGateway({ servers: { fixture: { transport: 'stdio', command: process.execPath, args: [fixture] } } }, 0);
+  const address = gateway.http.address(); assert(address && typeof address !== 'string');
+  const base = `http://127.0.0.1:${address.port}/mcp`;
+  const native = new Client({ name: 'test', version: '1' });
+  const discover = new Client({ name: 'test', version: '1' });
+  try {
+    await native.connect(new StreamableHTTPClientTransport(new URL(base + '?codemode=false')));
+    const tools = (await native.listTools()).tools;
+    assert.equal(tools.length, 2);
+    assert(tools.every(tool => tool.name.length <= 128 && /^[a-zA-Z0-9_-]+$/.test(tool.name)));
+    assert.notEqual(tools[0].name, tools[1].name);
+    const first = tools.find(t => t.description === 'example fixture'); assert(first);
+    const progress: number[] = [];
+    const result = await native.callTool({ name: first.name, arguments: { value: 'hello' }, _meta: { custom: 'present' } }, { onprogress: event => { progress.push(event.progress); } });
+    assert.deepEqual(result.content, [{ type: 'text', text: 'hello' }]);
+    assert.equal(result.isError, true); assert.deepEqual(result.structuredContent, { ok: true }); assert.deepEqual(result._meta, { fixture: true, receivedMeta: 'present' }); assert.deepEqual(progress, [1]);
+    await discover.connect(new StreamableHTTPClientTransport(new URL(base)));
+    const search = await discover.callTool({ name: 'search', arguments: { query: 'example' } });
+    assert.equal(search.content[0].type, 'text');
+    if (search.content[0].type === 'text') assert.match(search.content[0].text, new RegExp(first.name));
+  } finally { await native.close(); await discover.close(); await gateway.close(); }
+});
+
+test('connects to an HTTP mock upstream', async () => {
+  const upstream = new Server({ name: 'http-fixture', version: '1' }, { capabilities: { tools: {} } });
+  upstream.setRequestHandler('tools/list', async () => ({ tools: [{ name: 'remote', inputSchema: { type: 'object' } }] }));
+  upstream.setRequestHandler('tools/call', async () => ({ content: [{ type: 'text', text: 'http result' }] }));
+  const transport = new NodeStreamableHTTPServerTransport({ sessionIdGenerator: randomUUID });
+  await upstream.connect(transport);
+  const server = createServer((req, res) => { void transport.handleRequest(req, res); });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address(); assert(address && typeof address !== 'string');
+  const gateway = await startGateway({ servers: { fixture: { transport: 'http', url: `http://127.0.0.1:${address.port}/mcp` } } }, 0);
+  const gatewayAddress = gateway.http.address(); assert(gatewayAddress && typeof gatewayAddress !== 'string');
+  const client = new Client({ name: 'test', version: '1' });
+  try {
+    await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${gatewayAddress.port}/mcp?codemode=false`)));
+    const tools = (await client.listTools()).tools; assert.equal(tools.length, 1);
+    const result = await client.callTool({ name: tools[0].name, arguments: {} });
+    assert.deepEqual(result.content, [{ type: 'text', text: 'http result' }]);
+  } finally {
+    await client.close(); await gateway.close(); await upstream.close();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+});
+

@@ -1,0 +1,29 @@
+{
+  "name": "kz-codemode",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "kz-codemode": "dist/cli.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "test": "npm run build && node --test dist/*.test.js",
+    "start": "node dist/cli.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/client": "2.5.0",
+    "@modelcontextprotocol/server": "2.5.0",
+    "@modelcontextprotocol/node": "2.1.2",
+    "@iarna/toml": "^2.2.5",
+    "yaml": "^2.8.2",
+    "zod": "^4.3.6"
+  },
+  "devDependencies": {
+    "@types/node": "^22.19.0",
+    "typescript": "^5.9.3"
+  }
+}

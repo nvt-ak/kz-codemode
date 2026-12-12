@@ -1,0 +1,305 @@
+import { createServer } from "node:http";
+import { randomUUID, createHash } from "node:crypto";
+import {
+  Client,
+  StreamableHTTPClientTransport,
+} from "@modelcontextprotocol/client";
+import {
+  StdioClientTransport,
+  getDefaultEnvironment,
+} from "@modelcontextprotocol/client/stdio";
+import { Server } from "@modelcontextprotocol/server";
+import {
+  NodeStreamableHTTPServerTransport,
+  localhostHostValidation,
+  localhostOriginValidation,
+} from "@modelcontextprotocol/node";
+import type { Config } from "./config.js";
+
+type Tool = Awaited<ReturnType<Client["listTools"]>>["tools"][number];
+type Entry = { name: string; original: Tool; client: Client; server: string };
+const publicName = (server: string, tool: string) =>
+  `t_${createHash("sha256")
+    .update(JSON.stringify([server, tool]))
+    .digest("hex")}`;
+
+export async function startGateway(config: Config, port = 20219) {
+  const clients: Client[] = [];
+  const downstream = new Set<Server>();
+  let entries = new Map<string, Entry>();
+  let refreshing = false;
+  let refreshRequested = false;
+  const sources: { name: string; client: Client }[] = [];
+  async function refresh() {
+    const next = new Map<string, Entry>();
+    for (const source of sources) {
+      let cursor: string | undefined;
+      const seen = new Set<string>();
+      let pages = 0;
+      do {
+        if (++pages > 1000)
+          throw new Error("Upstream pagination limit exceeded");
+        const page = await source.client.listTools(
+          cursor ? { cursor } : undefined,
+          { cacheMode: "bypass" },
+        );
+        for (const original of page.tools) {
+          const name = publicName(source.name, original.name);
+          if (next.has(name))
+            throw new Error(`Duplicate upstream tool name from ${source.name}`);
+          next.set(name, {
+            name,
+            original,
+            client: source.client,
+            server: source.name,
+          });
+        }
+        cursor = page.nextCursor;
+        if (cursor && seen.has(cursor))
+          throw new Error("Upstream pagination cursor repeated");
+        if (cursor) seen.add(cursor);
+      } while (cursor);
+    }
+    entries = next;
+    await Promise.allSettled(
+      [...downstream].map((server) => server.sendToolListChanged()),
+    );
+  }
+  try {
+    for (const [name, spec] of Object.entries(config.servers)) {
+      if (spec.transport === "http") {
+        const url = new URL(spec.url);
+        if (
+          ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) &&
+          Number(url.port || (url.protocol === "https:" ? 443 : 80)) === port
+        )
+          throw new Error("Gateway self-connection is not allowed");
+      } else if (/(^|[\\/])kz-codemode(?:\.js)?$/.test(spec.command))
+        throw new Error("Gateway self-connection is not allowed");
+      const client = new Client({ name: "kz-codemode", version: "0.1.0" });
+      clients.push(client);
+      const transport =
+        spec.transport === "stdio"
+          ? new StdioClientTransport({
+              command: spec.command,
+              args: spec.args,
+              env: { ...getDefaultEnvironment(), ...spec.env },
+              stderr: "ignore",
+            })
+          : new StreamableHTTPClientTransport(new URL(spec.url), {
+              requestInit: { headers: spec.headers },
+            });
+      await client.connect(transport);
+      sources.push({ name, client });
+      client.setNotificationHandler("notifications/tools/list_changed", () => {
+        refreshRequested = true;
+        if (!refreshing) {
+          refreshing = true;
+          void (async () => {
+            try {
+              while (refreshRequested) {
+                refreshRequested = false;
+                try {
+                  await refresh();
+                } catch {
+                  console.error(
+                    "Tool refresh failed; retaining previous snapshot",
+                  );
+                }
+              }
+            } finally {
+              refreshing = false;
+            }
+          })();
+        }
+      });
+    }
+    await refresh();
+  } catch (error) {
+    await Promise.allSettled(clients.map((client) => client.close()));
+    throw error;
+  }
+  const sessions = new Map<
+    string,
+    {
+      transport: NodeStreamableHTTPServerTransport;
+      mode: string;
+      server: Server;
+    }
+  >();
+  const validateHost = localhostHostValidation();
+  const validateOrigin = localhostOriginValidation();
+  const http = createServer(async (req, res) => {
+    if (!validateHost(req, res) || !validateOrigin(req, res)) return;
+    const url = new URL(req.url ?? "/", "http://localhost");
+    if (url.pathname !== "/mcp") {
+      res.writeHead(404).end();
+      return;
+    }
+    const mode =
+      url.searchParams.get("codemode") === "false" ? "native" : "discovery";
+    const id = req.headers["mcp-session-id"];
+    if (Array.isArray(id)) {
+      res.writeHead(400).end();
+      return;
+    }
+    let session = id ? sessions.get(id) : undefined;
+    let provisional = false;
+    if (id && (!session || session.mode !== mode)) {
+      res.writeHead(404).end();
+      return;
+    }
+    if (!session) {
+      if (req.method !== "POST") {
+        res.writeHead(400).end();
+        return;
+      }
+      const server = new Server(
+        { name: "kz-codemode", version: "0.1.0" },
+        { capabilities: { tools: { listChanged: true } } },
+      );
+      server.setRequestHandler("tools/list", async () => ({
+        tools:
+          mode === "native"
+            ? [...entries.values()].map((entry) => ({
+                ...entry.original,
+                name: entry.name,
+              }))
+            : ([
+                {
+                  name: "search",
+                  description: "Search available upstream tools",
+                  inputSchema: {
+                    type: "object" as const,
+                    properties: { query: { type: "string" } },
+                    required: ["query"],
+                  },
+                },
+                {
+                  name: "describe",
+                  description: "Describe one upstream tool",
+                  inputSchema: {
+                    type: "object" as const,
+                    properties: { name: { type: "string" } },
+                    required: ["name"],
+                  },
+                },
+              ] as Tool[]),
+      }));
+      server.setRequestHandler("tools/call", async (request, context) => {
+        const { name, arguments: args } = request.params;
+        if (mode === "native") {
+          const entry = entries.get(name);
+          if (!entry) throw new Error("Unknown tool");
+          const meta = context.mcpReq._meta ?? request.params._meta;
+          const token = meta?.progressToken;
+          const forwardedMeta = meta ? { ...meta } : undefined;
+          if (forwardedMeta) delete forwardedMeta.progressToken;
+          try {
+            return await entry.client.callTool(
+              {
+                name: entry.original.name,
+                arguments: args,
+                ...(forwardedMeta ? { _meta: forwardedMeta } : {}),
+              },
+              {
+                signal: context.mcpReq.signal,
+                ...(token !== undefined
+                  ? {
+                      onprogress: (progress) => {
+                        void context.mcpReq
+                          .notify({
+                            method: "notifications/progress",
+                            params: { ...progress, progressToken: token },
+                          })
+                          .catch(() => {});
+                      },
+                    }
+                  : {}),
+              },
+            );
+          } catch {
+            throw new Error("Upstream tool call failed");
+          }
+        }
+        if (name === "search" && typeof args?.query === "string") {
+          const query = args.query.toLowerCase();
+          const result = [...entries.values()]
+            .filter((entry) =>
+              `${entry.server} ${entry.original.name} ${entry.original.description ?? ""}`
+                .toLowerCase()
+                .includes(query),
+            )
+            .map((entry) => ({
+              name: entry.name,
+              server: entry.server,
+              originalName: entry.original.name,
+              description: entry.original.description,
+            }));
+          return { content: [{ type: "text", text: JSON.stringify(result) }] };
+        }
+        if (name === "describe" && typeof args?.name === "string") {
+          const entry = entries.get(args.name);
+          if (!entry) throw new Error("Unknown tool");
+          return {
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify({
+                  name: entry.name,
+                  server: entry.server,
+                  tool: entry.original,
+                }),
+              },
+            ],
+          };
+        }
+        throw new Error("Unknown tool or invalid arguments");
+      });
+      const transport: NodeStreamableHTTPServerTransport =
+        new NodeStreamableHTTPServerTransport({
+          sessionIdGenerator: randomUUID,
+          onsessioninitialized: (sessionId): void => {
+            sessions.set(sessionId, { transport, mode, server });
+            downstream.add(server);
+          },
+          onsessionclosed: (sessionId) => {
+            sessions.delete(sessionId);
+            downstream.delete(server);
+          },
+        });
+      await server.connect(transport);
+      session = { transport, mode, server };
+      provisional = true;
+    }
+    try {
+      await session.transport.handleRequest(req, res);
+    } catch {
+      if (!res.headersSent) res.writeHead(500).end();
+    } finally {
+      if (provisional && !session.transport.sessionId)
+        await session.server.close();
+    }
+  });
+  try {
+    await new Promise<void>((resolve, reject) => {
+      http.once("error", reject);
+      http.listen(port, "127.0.0.1", resolve);
+    });
+  } catch (error) {
+    await Promise.allSettled(clients.map((client) => client.close()));
+    throw error;
+  }
+  return {
+    http,
+    async close() {
+      await Promise.allSettled(
+        [...sessions.values()].map((s) => s.transport.close()),
+      );
+      await Promise.allSettled(clients.map((client) => client.close()));
+      await new Promise<void>((resolve, reject) =>
+        http.close((error) => (error ? reject(error) : resolve())),
+      );
+    },
+  };
+}
