@@ -15,6 +15,10 @@ export type CodeExecutionOptions = Readonly<{
   quotas?: Quotas;
   timeoutMs?: number;
   memoryLimitBytes?: number;
+  maxQueueSize?: number;
+  image: string;
+  expectedImageId?: string;
+  maxPendingCalls?: number;
   signal?: AbortSignal;
 }>;
 
@@ -37,35 +41,50 @@ export async function executeCode(options: CodeExecutionOptions): Promise<{
     upstreams: options.upstreams,
     quotas,
     traceBuilder,
+    stateManager,
+    maxQueueSize: options.maxQueueSize,
     signal: options.signal,
   });
 
+  const pending = new Set<Promise<unknown>>();
   let output = await runInContainer({
     executionId: options.executionId,
     script: options.script,
+    image: options.image,
+    expectedImageId: options.expectedImageId,
+    maxPendingCalls: options.maxPendingCalls,
     timeoutMs: options.timeoutMs,
     memoryLimitBytes: options.memoryLimitBytes,
     signal: options.signal,
     onCall: async (req) => {
-      const res = await broker.invokeTrusted(req);
-      return {
-        callId: res.callId,
-        success: res.success,
-        ...(res.result !== undefined ? { result: res.result } : {}),
-        ...(res.error ? { error: res.error } : {}),
-        outputBytes: res.outputBytes,
-        ...(res.truncation ? { truncation: res.truncation } : {}),
-      };
+      const call = broker.invokeTrusted(req);
+      pending.add(call);
+      try {
+        const res = await call;
+        return {
+          callId: res.callId,
+          success: res.success,
+          ...(res.result !== undefined ? { result: res.result } : {}),
+          ...(res.error ? { error: res.error } : {}),
+          outputBytes: res.outputBytes,
+          ...(res.truncation ? { truncation: res.truncation } : {}),
+        };
+      } finally {
+        pending.delete(call);
+      }
     },
   });
+
+  if (pending.size > 0) {
+    broker.failPendingCalls(output.error);
+    await Promise.allSettled([...pending]);
+  }
 
   const brokerState = broker.getState();
   if (brokerState.terminal) {
     output = { ...output, status: brokerState.status, ...(brokerState.error ? { error: brokerState.error } : {}), result: undefined };
   } else if (output.error) {
-    try {
-      stateManager.failCall("call-1", output.error);
-    } catch {}
+    stateManager.failExecution(output.error);
   }
 
   if (output.status === "cancelled") {
@@ -76,17 +95,17 @@ export async function executeCode(options: CodeExecutionOptions): Promise<{
     try {
       stateManager.validateOutputBytes(output.result);
     } catch (err: unknown) {
-      if (err instanceof ExecutionError) {
-        output = {
-          ...output,
-          status: "failed",
-          error: err.toJSON(),
-          result: undefined,
-        };
-        stateManager.failCall("call-1", err.toJSON());
-      } else {
-        throw err;
-      }
+      const serializedErr = typeof (err as any)?.toJSON === "function"
+        ? (err as any).toJSON()
+        : err instanceof ExecutionError
+          ? err.toJSON()
+          : { code: "QUOTA_EXCEEDED", message: err instanceof Error ? err.message : String(err) };
+      output = {
+        ...output,
+        status: "failed",
+        error: serializedErr,
+        result: undefined,
+      };
     }
   }
 

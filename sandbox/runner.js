@@ -108,19 +108,11 @@ async function main() {
   const callFn = vm.newFunction(
     "call",
     (serverHandle, toolHandle, argsHandle) => {
-      if (pendingCalls.size >= 64) {
-        const p = vm.newPromise();
-        const errHandle = vm.newString(
-          "Too many concurrent pending calls (max 64)",
-        );
-        p.reject(errHandle);
-        errHandle.dispose();
-        p.settled.then(() => {
-          try {
-            runtime.executePendingJobs();
-          } catch {}
-        });
-        return p.handle;
+      const maxPendingCalls = Number.isSafeInteger(config.maxPendingCalls) && config.maxPendingCalls > 0
+        ? Math.min(config.maxPendingCalls, 64) : 64;
+      if (pendingCalls.size >= maxPendingCalls) {
+        process.stdout.write(JSON.stringify({ success: false, error: { code: "QUOTA_EXCEEDED", message: `Too many concurrent pending calls (max ${maxPendingCalls})` } }) + "\n");
+        return vm.undefined;
       }
 
       const server = vm.getString(serverHandle);

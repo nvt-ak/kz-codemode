@@ -35,6 +35,7 @@ export class ExecutionError extends Error {
   ) {
     super(message);
     this.name = "ExecutionError";
+    (this as any)[Symbol.for('kz.ExecutionError')] = true;
   }
 
   toJSON(): SerializedError {

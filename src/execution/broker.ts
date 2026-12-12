@@ -24,6 +24,7 @@ export type BrokerOptions = {
   maxQueueSize?: number;
   signal?: AbortSignal;
   traceBuilder?: ExecutionTraceBuilder;
+  stateManager?: ExecutionStateManager;
 };
 
 export type BrokerCallResult = {
@@ -103,7 +104,7 @@ export class CapabilityBroker {
   private signal?: AbortSignal;
 
   constructor(options: BrokerOptions) {
-    this.stateManager = new ExecutionStateManager(options.executionId, options.quotas);
+    this.stateManager = options.stateManager ?? new ExecutionStateManager(options.executionId, options.quotas);
     this.traceBuilder = options.traceBuilder ?? new ExecutionTraceBuilder(options.executionId, Date.now(), options.quotas);
     this.upstreams = options.upstreams;
     this.policySource = options.policy;
@@ -163,6 +164,18 @@ export class CapabilityBroker {
     this.queue = [];
   }
 
+  failPendingCalls(error?: SerializedError): void {
+    this.fatalPreAdmission(error ? new ExecutionError(error.code, error.message, error.callId) : new ExecutionError('TOOL_ERROR', 'Script completed with pending tool calls'));
+  }
+
+  private fatalPreAdmission(error: unknown): ExecutionError {
+    const failure = error instanceof ExecutionError ? error : new ExecutionError('TOOL_ERROR', error instanceof Error ? error.message : String(error));
+    this.stateManager.failExecution(failure.toJSON());
+    this.abortController.abort();
+    for (const item of this.queue.splice(0)) item.reject(failure);
+    return failure;
+  }
+
   async invokeTrusted(req: BrokerRequest): Promise<BrokerCallResult> {
     if (this.stateManager.getState().terminal) {
       const status = this.stateManager.getState().status;
@@ -170,11 +183,15 @@ export class CapabilityBroker {
       throw new ExecutionError(code, `Broker is in terminal state: ${status}`);
     }
 
-    validateSafeData(req);
-    const parsedReq = BrokerRequestSchema.parse(req);
-
-    if (parsedReq.executionId !== this.stateManager.getState().id) {
-      throw new ExecutionError('TOOL_ERROR', `ExecutionId mismatch: expected ${this.stateManager.getState().id}, got ${parsedReq.executionId}`);
+    let parsedReq: BrokerRequest;
+    try {
+      validateSafeData(req);
+      parsedReq = BrokerRequestSchema.parse(req);
+      if (parsedReq.executionId !== this.stateManager.getState().id) {
+        throw new ExecutionError('TOOL_ERROR', `ExecutionId mismatch: expected ${this.stateManager.getState().id}, got ${parsedReq.executionId}`);
+      }
+    } catch (error) {
+      throw this.fatalPreAdmission(error);
     }
 
     const maxConcurrency = this.stateManager.quotas.maxConcurrency;
@@ -182,7 +199,7 @@ export class CapabilityBroker {
 
     if (maxConcurrency !== undefined && activeConcurrency >= maxConcurrency) {
       if (this.queue.length >= this.maxQueueSize) {
-        throw new ExecutionError('QUOTA_EXCEEDED', `Queue capacity exceeded: queue length ${this.queue.length} >= maxQueueSize ${this.maxQueueSize}`);
+        throw this.fatalPreAdmission(new ExecutionError('QUOTA_EXCEEDED', `Queue capacity exceeded: queue length ${this.queue.length} >= maxQueueSize ${this.maxQueueSize}`));
       }
       return new Promise<BrokerCallResult>((resolve, reject) => {
         this.queue.push({
@@ -198,7 +215,7 @@ export class CapabilityBroker {
 
   async invokeTool(rawInput: string | Uint8Array): Promise<BrokerCallResult> {
     if (typeof rawInput !== 'string' && !(rawInput instanceof Uint8Array)) {
-      throw new ExecutionError('TOOL_ERROR', 'Broker public boundary accepts serialized JSON string or Uint8Array only');
+      throw this.fatalPreAdmission(new ExecutionError('TOOL_ERROR', 'Broker public boundary accepts serialized JSON string or Uint8Array only'));
     }
 
     if (this.stateManager.getState().terminal) {
@@ -212,7 +229,7 @@ export class CapabilityBroker {
       : rawInput.byteLength;
 
     if (rawBytes > this.maxPayloadBytes) {
-      throw new ExecutionError('QUOTA_EXCEEDED', `Payload size ${rawBytes} bytes exceeds maxPayloadBytes limit of ${this.maxPayloadBytes} bytes`);
+      throw this.fatalPreAdmission(new ExecutionError('QUOTA_EXCEEDED', `Payload size ${rawBytes} bytes exceeds maxPayloadBytes limit of ${this.maxPayloadBytes} bytes`));
     }
 
     const jsonString = typeof rawInput === 'string'
@@ -224,17 +241,19 @@ export class CapabilityBroker {
       parsed = JSON.parse(jsonString);
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);
-      throw new ExecutionError('TOOL_ERROR', `Invalid JSON payload: ${message}`, undefined, { details: message });
+      throw this.fatalPreAdmission(new ExecutionError('TOOL_ERROR', `Invalid JSON payload: ${message}`, undefined, { details: message }));
     }
 
-    validateSafeData(parsed);
-
-    const parseResult = BrokerRequestSchema.safeParse(parsed);
-    if (!parseResult.success) {
-      throw new ExecutionError('TOOL_ERROR', `Invalid broker request schema: ${parseResult.error.message}`);
+    try {
+      validateSafeData(parsed);
+      const parseResult = BrokerRequestSchema.safeParse(parsed);
+      if (!parseResult.success) {
+        throw new ExecutionError('TOOL_ERROR', `Invalid broker request schema: ${parseResult.error.message}`);
+      }
+      return this.invokeTrusted(parseResult.data);
+    } catch (error) {
+      throw this.fatalPreAdmission(error);
     }
-
-    return this.invokeTrusted(parseResult.data);
   }
 
   private async executeAdmittedCall(parsedReq: BrokerRequest): Promise<BrokerCallResult> {
@@ -251,8 +270,9 @@ export class CapabilityBroker {
     let status: 'success' | 'error' | 'blocked' | 'timed_out' | 'cancelled' = 'success';
     let outputBytes = 0;
     let finalResult: unknown;
-    let finalError: SerializedError | undefined;
+    let finalError: SerializedError = { code: 'UNKNOWN', message: 'Unknown error' };
     let truncation: TruncationMarker | undefined;
+    let recorded = false;
 
     try {
       // 5. Current policy check immediately before dispatch
@@ -279,6 +299,7 @@ export class CapabilityBroker {
           outputBytes: 0,
           rawEnvelopeSummary: { policyVersion: decision.version, reason: decision.reason },
         });
+        recorded = true;
         this.processQueue();
         throw err;
       }
@@ -301,18 +322,61 @@ export class CapabilityBroker {
           outputBytes: 0,
           rawEnvelopeSummary: { policyVersion: policy.version },
         });
+        recorded = true;
+        this.processQueue();
+        throw err;
+      }
+
+      // 6b. Check aggregate bytes quota before dispatch
+      if (this.stateManager.quotas.maxAggregateBytes !== undefined && this.stateManager.getState().aggregateBytes >= this.stateManager.quotas.maxAggregateBytes) {
+        status = 'error';
+        const err = new ExecutionError(
+          'QUOTA_EXCEEDED',
+          `Max aggregate bytes quota exceeded: ${this.stateManager.getState().aggregateBytes} >= ${this.stateManager.quotas.maxAggregateBytes}`,
+          callId,
+          { code: 'QUOTA_EXCEEDED', aggregateBytes: this.stateManager.getState().aggregateBytes, maxAggregateBytes: this.stateManager.quotas.maxAggregateBytes }
+        );
+        finalError = err.toJSON();
+        this.stateManager.failCall(callId, finalError);
+        this.traceBuilder.addRecord({
+          callId,
+          server: parsedReq.server,
+          tool: parsedReq.tool,
+          startTime,
+          durationMs: Date.now() - startTime,
+          status: 'error',
+          error: finalError,
+          outputBytes: 0,
+          rawEnvelopeSummary: { policyVersion: policy.version },
+        });
+        recorded = true;
         this.processQueue();
         throw err;
       }
 
       // 7. Dispatch upstream
-      const upstreamResult = await dispatchUpstream({
-        entry: upstreamEntry,
-        args: parsedReq.arguments,
-        signal: this.abortController.signal,
-        quotas: this.stateManager.quotas,
-        isExecutionMode: true,
+      let onAbort: (() => void) | undefined;
+      const aborted = new Promise<never>((_, reject) => {
+        const signal = this.abortController.signal;
+        onAbort = () => reject(new ExecutionError('CANCELLED', 'Broker execution stopped', callId));
+        if (signal.aborted) onAbort();
+        else signal.addEventListener('abort', onAbort, { once: true });
       });
+      let upstreamResult: Awaited<ReturnType<typeof dispatchUpstream>>;
+      try {
+        upstreamResult = await Promise.race([
+        dispatchUpstream({
+          entry: upstreamEntry,
+          args: parsedReq.arguments,
+          signal: this.abortController.signal,
+          quotas: this.stateManager.quotas,
+          isExecutionMode: true,
+        }),
+        aborted,
+        ]);
+      } finally {
+        if (onAbort) this.abortController.signal.removeEventListener('abort', onAbort);
+      }
 
       // 7b. Security re-check: late success after cancel/timeout must never return success
       const currentState = this.stateManager.getState();
@@ -345,20 +409,28 @@ export class CapabilityBroker {
       finalResult = upstreamResult.result;
       truncation = upstreamResult.truncation;
 
+      try {
+        this.traceBuilder.addRecord({
+          callId,
+          server: parsedReq.server,
+          tool: parsedReq.tool,
+          startTime,
+          durationMs: Date.now() - startTime,
+          status: 'success',
+          outputBytes,
+          ...(truncation ? { truncation } : {}),
+          rawEnvelopeSummary: { policyVersion: policy.version, hasResult: true },
+        });
+      } catch (traceError) {
+        const isTraceErr = traceError instanceof ExecutionError || (traceError !== null && typeof traceError === 'object' && 'code' in traceError);
+        const traceFailure = isTraceErr ? (traceError as ExecutionError) : new ExecutionError('UNKNOWN', 'Trace recording failed', callId);
+        const traceJson = isTraceErr && typeof (traceError as any).toJSON === 'function' ? (traceError as any).toJSON() : traceFailure.toJSON();
+        if (!this.stateManager.getState().terminal) this.stateManager.failCall(callId, traceJson);
+        throw traceFailure;
+      }
+
       // 8. Complete call in state manager
       this.stateManager.completeCall(callId, outputBytes, truncation);
-
-      this.traceBuilder.addRecord({
-        callId,
-        server: parsedReq.server,
-        tool: parsedReq.tool,
-        startTime,
-        durationMs: Date.now() - startTime,
-        status: 'success',
-        outputBytes,
-        ...(truncation ? { truncation } : {}),
-        rawEnvelopeSummary: { policyVersion: policy.version, hasResult: true },
-      });
 
       this.processQueue();
 
@@ -370,28 +442,29 @@ export class CapabilityBroker {
         ...(truncation ? { truncation } : {}),
       };
     } catch (err: unknown) {
+      const isExecErr = err instanceof ExecutionError || (err !== null && typeof err === 'object' && ('code' in err || typeof (err as any)?.toJSON === 'function'));
       if (status === 'success') {
-        status = err instanceof ExecutionError ? (err.code === 'TIMEOUT' ? 'timed_out' : err.code === 'CANCELLED' ? 'cancelled' : 'error') : 'error';
+        status = isExecErr && (err as any).code === 'TIMEOUT' ? 'timed_out' : isExecErr && (err as any).code === 'CANCELLED' ? 'cancelled' : 'error';
       }
-      finalError = err instanceof ExecutionError ? err.toJSON() : { code: 'UNKNOWN', message: err instanceof Error ? err.message : String(err), callId, stack: err instanceof Error ? err.stack : undefined };
+      finalError = isExecErr ? (typeof (err as any).toJSON === 'function' ? (err as any).toJSON() : { code: (err as any).code, message: String((err as any).message), callId }) : { code: 'UNKNOWN', message: err instanceof Error ? err.message : String(err), callId, stack: err instanceof Error ? err.stack : undefined };
 
       let thrown: unknown = err;
-      if (err instanceof McpToolResultError) outputBytes = err.outputBytes;
+      if ((err as any)?.name === 'McpToolResultError') outputBytes = (err as any).outputBytes;
       try {
         if (!this.stateManager.isCallCompleted(callId) && this.stateManager.isCallActive(callId)) {
-          if (!this.stateManager.getState().terminal && err instanceof McpToolResultError) {
+          if (!this.stateManager.getState().terminal && (err as any)?.name === 'McpToolResultError') {
             this.stateManager.completeCall(callId, outputBytes);
           } else {
             this.stateManager.failCall(callId, finalError);
           }
         }
       } catch (accountingError) {
-        thrown = accountingError;
-        finalError = accountingError instanceof ExecutionError ? accountingError.toJSON() : { code: 'UNKNOWN', message: 'Call accounting failed', callId };
+        const isAccErr = accountingError instanceof ExecutionError || (accountingError !== null && typeof accountingError === 'object' && 'code' in accountingError);
+        finalError = isAccErr ? (typeof (accountingError as any).toJSON === 'function' ? (accountingError as any).toJSON() : { code: (accountingError as any).code, message: String((accountingError as any).message), callId }) : { code: 'UNKNOWN', message: 'Call accounting failed', callId };
       }
 
       try {
-        this.traceBuilder.addRecord({
+        if (!recorded) this.traceBuilder.addRecord({
           callId,
           server: parsedReq.server,
           tool: parsedReq.tool,
@@ -402,8 +475,10 @@ export class CapabilityBroker {
           outputBytes,
         });
       } catch (traceError) {
-        const traceFailure = traceError instanceof ExecutionError ? traceError : new ExecutionError('UNKNOWN', 'Trace recording failed', callId);
-        if (!this.stateManager.getState().terminal) this.stateManager.failCall(callId, traceFailure.toJSON());
+        const isTraceErr = traceError instanceof ExecutionError || (traceError !== null && typeof traceError === 'object' && 'code' in traceError);
+        const traceFailure = isTraceErr ? (traceError as ExecutionError) : new ExecutionError('UNKNOWN', 'Trace recording failed', callId);
+        const traceJson = isTraceErr && typeof (traceError as any).toJSON === 'function' ? (traceError as any).toJSON() : traceFailure.toJSON();
+        if (!this.stateManager.getState().terminal) this.stateManager.failCall(callId, traceJson);
         thrown = traceFailure;
       }
 

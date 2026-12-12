@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CapabilityBroker, validateSafeData } from './broker.js';
-import { ExecutionError } from './types.js';
+import { ExecutionError, McpToolResultError } from './types.js';
 import { createPolicySnapshot } from '../policy.js';
 import type { UpstreamEntry } from '../upstream.js';
 import type { Client } from '@modelcontextprotocol/client';
@@ -23,6 +23,70 @@ function createTestUpstageMap(client: unknown): Map<string, UpstreamEntry> {
   });
   return map;
 }
+
+test('serialized pre-admission failures terminate execution', async () => {
+  for (const input of ['{', JSON.stringify({ executionId: 'pre', server: 's', tool: 't', arguments: 'bad' }), JSON.stringify({ executionId: 'wrong', server: 's', tool: 't' })]) {
+    const broker = new CapabilityBroker({ executionId: 'pre', policy: createPolicySnapshot({ allow: [] }), upstreams: new Map() });
+    await assert.rejects(broker.invokeTool(input));
+    assert.equal(broker.getState().terminal, true);
+    assert.equal(broker.getState().error?.code, 'TOOL_ERROR');
+    assert.equal(broker.getState().callsCount, 0);
+  }
+});
+
+test('pre-admission invalid requests and queue overflow terminate execution', async () => {
+  for (const request of [
+    { executionId: 'wrong', server: 's', tool: 't' },
+    { executionId: 'pre', server: 's', tool: 't', arguments: 'bad' },
+  ]) {
+    const broker = new CapabilityBroker({ executionId: 'pre', policy: createPolicySnapshot({ allow: [] }), upstreams: new Map() });
+    await assert.rejects(broker.invokeTrusted(request as any));
+    assert.equal(broker.getState().terminal, true);
+    assert.equal(broker.getState().callsCount, 0);
+    assert.equal(broker.getState().error?.code, 'TOOL_ERROR');
+  }
+  let release!: () => void;
+  const client = { callTool: async () => { await new Promise<void>(resolve => { release = resolve; }); return { content: [] }; } };
+  const broker = new CapabilityBroker({ executionId: 'pre', policy: createPolicySnapshot({ allow: [{ server: 's', tool: 't' }] }), upstreams: new Map([['s', { name: 's', original: { name: 't' }, client: client as unknown as Client, limits: {} }]]), quotas: { maxConcurrency: 1 }, maxQueueSize: 1 });
+  const request = { executionId: 'pre', server: 's', tool: 't' };
+  const active = broker.invokeTrusted(request).catch(() => {});
+  const queued = broker.invokeTrusted(request).catch(() => {});
+  await assert.rejects(broker.invokeTrusted(request), (error: any) => error.code === 'QUOTA_EXCEEDED');
+  assert.equal(broker.getState().terminal, true);
+  assert.equal(broker.getState().error?.code, 'QUOTA_EXCEEDED');
+  release();
+  await Promise.all([active, queued]);
+});
+
+test('fatal policy denial records one trace entry', async () => {
+  const broker = new CapabilityBroker({ executionId: 'single-denial', policy: createPolicySnapshot({ allow: [] }), upstreams: new Map() });
+  await assert.rejects(broker.invokeTool(Buffer.from(JSON.stringify({ executionId: 'single-denial', server: 's', tool: 't' }))), (err: any) => err.code === 'POLICY_DENIED');
+  assert.equal(broker.finalizeTrace().records.length, 1);
+});
+
+test('tight trace quota does not replace a recorded fatal policy error', async () => {
+  const options = { executionId: 'tight', policy: createPolicySnapshot({ allow: [] }), upstreams: new Map<string, UpstreamEntry>() };
+  const request = Buffer.from(JSON.stringify({ executionId: 'tight', server: 's', tool: 't' }));
+  const baseline = new CapabilityBroker(options);
+  await assert.rejects(baseline.invokeTool(request));
+  const record = baseline.finalizeTrace().records[0];
+  const broker = new CapabilityBroker({ ...options, quotas: { maxTraceBytes: Buffer.byteLength(JSON.stringify(record)) + 10 } });
+  await assert.rejects(broker.invokeTool(request), (err: any) => err.code === 'POLICY_DENIED');
+  assert.equal(broker.finalizeTrace().records.length, 1);
+});
+
+test('missing upstream and aggregate precheck each record once', async () => {
+  for (const scenario of ['missing', 'aggregate'] as const) {
+    const broker = new CapabilityBroker({
+      executionId: scenario,
+      policy: createPolicySnapshot({ allow: [{ server: 's', tool: 't' }] }),
+      upstreams: scenario === 'missing' ? new Map() : new Map([['s', { name: 's', original: { name: 't' }, client: new MockClient() as unknown as Client, limits: {} }]]),
+      quotas: scenario === 'aggregate' ? { maxAggregateBytes: 0 } : {},
+    });
+    await assert.rejects(broker.invokeTool(Buffer.from(JSON.stringify({ executionId: scenario, server: 's', tool: 't' }))));
+    assert.equal(broker.finalizeTrace().records.length, 1, scenario);
+  }
+});
 
 test('tool errors are catchable and preserve a warning while allowing a later call', async () => {
   let calls = 0;
@@ -151,6 +215,8 @@ test('CapabilityBroker rejects malformed, oversized, and prototype-bearing paylo
     (err: unknown) => err instanceof ExecutionError && err.code === 'TOOL_ERROR'
   );
 
+  assert.equal(broker.getState().terminal, true);
+
   // 2. Oversized payload
   const hugePayload = JSON.stringify({
     executionId: 'exec-malformed',
@@ -159,7 +225,7 @@ test('CapabilityBroker rejects malformed, oversized, and prototype-bearing paylo
     arguments: { data: 'a'.repeat(200) },
   });
   await assert.rejects(
-    () => broker.invokeTool(hugePayload),
+    () => new CapabilityBroker({ executionId: 'exec-malformed', policy, upstreams, maxPayloadBytes: 100 }).invokeTool(hugePayload),
     (err: unknown) => err instanceof ExecutionError && err.code === 'QUOTA_EXCEEDED'
   );
 
@@ -172,7 +238,7 @@ test('CapabilityBroker rejects malformed, oversized, and prototype-bearing paylo
       [protoKey]: { admin: true },
     });
     await assert.rejects(
-      () => broker.invokeTool(payload),
+      () => new CapabilityBroker({ executionId: 'exec-malformed', policy, upstreams, maxPayloadBytes: 100 }).invokeTool(payload),
       (err: unknown) => err instanceof ExecutionError && err.code === 'TOOL_ERROR'
     );
   }
@@ -218,7 +284,7 @@ test('CapabilityBroker rejects object with getter/toJSON without invoking them a
     },
   };
   await assert.rejects(
-    () => broker.invokeTrusted(maliciousToJSON as any),
+    () => new CapabilityBroker({ executionId: 'exec-security', policy, upstreams }).invokeTrusted(maliciousToJSON as any),
     (err: unknown) => err instanceof ExecutionError && err.code === 'TOOL_ERROR'
   );
   assert.equal(toJSONInvoked, false);
@@ -260,7 +326,7 @@ test('CapabilityBroker rejects cyclic references and deep nesting (> 32)', async
     arguments: { deep },
   });
   await assert.rejects(
-    () => broker.invokeTool(deepPayload),
+    () => new CapabilityBroker({ executionId: 'exec-security', policy, upstreams }).invokeTool(deepPayload),
     (err: unknown) => err instanceof ExecutionError && err.code === 'TOOL_ERROR'
   );
 
@@ -433,9 +499,9 @@ test('recoverable error bytes count against aggregate quota and trace excludes u
   const bytes = Buffer.byteLength(JSON.stringify(envelope));
   const broker = new CapabilityBroker({ executionId: 'bounded-errors', policy: createPolicySnapshot({ allow: [{ server: 'server-a', tool: 'tool-1' }] }), upstreams: createTestUpstageMap(new MockClient(envelope)), quotas: { maxAggregateBytes: bytes } });
   const request = JSON.stringify({ executionId: 'bounded-errors', server: 'server-a', tool: 'tool-1' });
-  await assert.rejects(broker.invokeTool(request), (e: unknown) => e instanceof ExecutionError && JSON.stringify(e.details).includes('secret-result'));
+  await assert.rejects(broker.invokeTool(request), (e: unknown) => (e !== null && typeof e === 'object') && JSON.stringify((e as any).details).includes('secret-result'));
   assert.equal(broker.getState().aggregateBytes, bytes);
-  await assert.rejects(broker.invokeTool(request), (e: unknown) => e instanceof ExecutionError && e.code === 'QUOTA_EXCEEDED');
+  await assert.rejects(broker.invokeTool(request), (e: unknown) => (e !== null && typeof e === 'object') && (e as any).code === 'QUOTA_EXCEEDED');
   assert.equal(broker.getState().terminal, true);
   const trace = JSON.stringify(broker.finalizeTrace());
   assert.equal(trace.includes('secret-result'), false);

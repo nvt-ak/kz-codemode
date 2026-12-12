@@ -21,7 +21,7 @@ New `src/execution/runner.ts`, `src/execution/container.ts`, dedicated `sandbox/
 - [ ] Only minimal data IPC endpoint made available; no Docker socket or gateway process access.
 - [x] CPU/memory/PID/output/wall/cleanup limits; QuickJS interrupt/memory limits add defense in depth.
 - [ ] Per-execution fresh container; deterministic cleanup on success/failure/cancel/gateway shutdown; orphan detection.
-- [x] Availability/host-profile probe; missing Docker or failed profile means unavailable, no insecure fallback.
+- [ ] Availability/host-profile probe must verify the required execution profile and fail closed; Docker client availability alone is insufficient.
 - [x] Pin dependency, lockfile, image base digest; record licenses, integrity/provenance and update procedure.
 - [ ] Execute remains unregistered/disabled until T06 passes.
 
@@ -48,3 +48,5 @@ T06 adversarially verifies supported profiles; T07 cannot enable execute based o
 ## Risks / blockers
 
 Container security differs between Docker Desktop macOS and Docker Engine Linux. QuickJS maintainers do not make this a complete OS security boundary; image/runtime compromise remains in threat model. T06 must verify isolation before T07 enablement.
+
+**Prior-instance cleanup blocker:** Discovery of stale labeled containers may be read-only, but deleting containers from previous sessions or other instances is disabled until an operator explicitly authorizes the exact cleanup scope. Approval to run Docker builds and tests does not authorize deleting pre-existing workloads.

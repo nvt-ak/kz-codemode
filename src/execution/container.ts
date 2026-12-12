@@ -20,8 +20,12 @@ export type ContainerProfile = Readonly<{
  * Environments without Docker daemon or where container execution lacks required
  * unprivileged capabilities fail with available: false (no silent emulation/fallback).
  */
-export async function probeContainerRuntime(): Promise<ContainerProfile> {
+export async function probeContainerRuntime(image?: string): Promise<ContainerProfile> {
   try {
+    if (image) {
+      const imageId = await resolveContainerImage(image);
+      return await probeProfile(imageId);
+    }
     return await new Promise((resolve) => {
       const child = spawn(
         "docker",
@@ -61,7 +65,15 @@ export async function probeContainerRuntime(): Promise<ContainerProfile> {
   }
 }
 
+import { createOwnedContainer, ContainerCleanupPending } from './container-create.js';
+import { ContainerLifecycle, dockerCommand, type DockerCommand } from './container-lifecycle.js';
+import { resolveContainerImage } from './container-image.js';
+import { securityArgs, probeProfile } from './container-profile.js';
+
 export type ContainerRunOptions = Readonly<{
+  dockerCommand?: DockerCommand;
+  expectedImageId?: string;
+  maxPendingCalls?: number;
   executionId: ExecutionId;
   script: string;
   image?: string;
@@ -77,53 +89,45 @@ const MAX_OUTPUT_BYTES = 1024 * 1024; // 1MB bounded output limit
 export async function runInContainer(
   options: ContainerRunOptions,
 ): Promise<ExecutionOutput> {
-  const image = options.image || "kz-codemode-sandbox:latest";
+  const command = options.dockerCommand ?? dockerCommand;
+  if (!options.image) throw new ExecutionError('TRANSPORT_ERROR', 'An explicit sandbox image is required');
+  const image = await resolveContainerImage(options.image, options.expectedImageId, command);
   const timeoutMs = options.timeoutMs || 10000;
   const memoryLimitBytes = options.memoryLimitBytes || 64 * 1024 * 1024;
   const memoryMb = Math.ceil(memoryLimitBytes / (1024 * 1024));
 
-  const containerName = `kz-sandbox-${process.pid}-${Date.now()}-${Math.random().toString(36).substring(2, 8)}`;
-
-  const dockerArgs = [
-    "run",
-    "-i",
-    "--rm",
-    "--name",
-    containerName,
-    "--network",
-    "none",
-    "--read-only",
-    "--tmpfs",
-    "/tmp:rw,noexec,nosuid,size=64m",
-    "--user",
-    "1000:1000",
-    "--cap-drop",
-    "ALL",
-    "--security-opt",
-    "no-new-privileges=true",
-    "--pids-limit",
-    "64",
-    "--memory",
-    `${memoryMb}m`,
-    "--cpus",
-    "1.0",
-    image,
-  ];
-
-  // In unit testing with injected spawnFn, we may bypass strict docker presence check or mock probe.
-  if (!options.spawnFn) {
-    const profile = await probeContainerRuntime();
-    if (!profile.available) {
-      throw new ExecutionError(
-        "TRANSPORT_ERROR",
-        `Container runtime unavailable: ${profile.reason || "Docker not running"}`,
-        undefined,
-        { profile },
-      );
+  const lifecycle = new ContainerLifecycle(command);
+  let ownedId: string;
+  try {
+    const created = await createOwnedContainer(
+      image,
+      ['-i', ...securityArgs(memoryMb)],
+      command,
+    );
+    ownedId = created.id;
+    lifecycle.track(ownedId);
+  } catch (error) {
+    if (error instanceof ContainerCleanupPending) {
+      return {
+        status: 'failed', truncations: [], totalBytes: 0,
+        error: { code: 'TRANSPORT_ERROR', message: error.message, details: { cleanup: 'pending' } },
+      };
     }
+    return {
+      status: 'failed', truncations: [], totalBytes: 0,
+      error: { code: 'TRANSPORT_ERROR', message: error instanceof Error ? error.message : 'Container creation failed' },
+    };
   }
 
-  return new Promise((resolve) => {
+  const dockerArgs = ['start', '-a', '-i', ownedId];
+
+  let cleanupPromise: Promise<void> | undefined;
+  const cleanupContainer = () => {
+    cleanupPromise ??= lifecycle.cleanup(ownedId);
+    // The final await below reports cleanup failure; prevent an interim unhandled rejection.
+    void cleanupPromise.catch(() => undefined);
+  };
+  const execution = await new Promise<ExecutionOutput>((resolve) => {
     let child: ChildProcess;
     const spawnCommand = options.spawnFn || spawn;
     try {
@@ -172,16 +176,6 @@ export async function runInContainer(
       } catch (err) {
         onStdinError(err instanceof Error ? err : new Error(String(err)));
       }
-    };
-
-    const cleanupContainer = () => {
-      try {
-        const cleanupSpawn = options.spawnFn || spawn;
-        cleanupSpawn("docker", ["rm", "-f", containerName], {
-          stdio: "ignore",
-          shell: false,
-        });
-      } catch {}
     };
 
     const timer = setTimeout(() => {
@@ -440,8 +434,23 @@ export async function runInContainer(
         script: options.script,
         timeoutMs,
         memoryLimitBytes,
+        ...(options.maxPendingCalls !== undefined ? { maxPendingCalls: options.maxPendingCalls } : {}),
       }) + "\n";
 
     writeFrame(initPayload);
   });
+  cleanupContainer();
+  try {
+    await cleanupPromise;
+    return execution;
+  } catch (error) {
+    return {
+      status: 'failed', truncations: execution.truncations, totalBytes: execution.totalBytes,
+      error: {
+        code: 'TRANSPORT_ERROR',
+        message: error instanceof Error ? error.message : 'Container cleanup failed',
+        details: { cleanup: 'pending' },
+      },
+    };
+  }
 }

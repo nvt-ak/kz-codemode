@@ -167,6 +167,13 @@ export class ExecutionStateManager {
     }
     this.activeConcurrency = Math.max(0, this.activeConcurrency - 1);
     this.terminal = true;
+    this.status = error.code === "POLICY_DENIED" ? "blocked" : "failed";
+    this.error = error;
+  }
+
+  failExecution(error: SerializedError): void {
+    if (this.terminal) return;
+    this.terminal = true;
     this.status = "failed";
     this.error = error;
   }

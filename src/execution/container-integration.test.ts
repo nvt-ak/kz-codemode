@@ -82,7 +82,7 @@ realTest('real Docker cancellation cleans up its container', async () => {
   const controller = new AbortController();
   let name = '';
   const spawnFn: typeof spawn = ((command: string, args: readonly string[], options: object) => {
-    if (command === 'docker' && args[0] === 'run') name = args[args.indexOf('--name') + 1];
+    if (command === 'docker' && args[0] === 'start') name = args[args.length - 1];
     return spawn(command, args, options);
   }) as typeof spawn;
   const output = await run("await mcp.call('s', 'ready', {}); while (true) {}", {
@@ -96,7 +96,7 @@ realTest('real Docker cancellation cleans up its container', async () => {
 realTest('real Docker crash cleans up its container', async () => {
   let name = '';
   const spawnFn: typeof spawn = ((command: string, args: readonly string[], options: object) => {
-    if (command === 'docker' && args[0] === 'run') name = args[args.indexOf('--name') + 1];
+    if (command === 'docker' && args[0] === 'start') name = args[args.length - 1];
     return spawn(command, args, options);
   }) as typeof spawn;
   const output = await run("await mcp.call('s', 'ready', {}); while (true) {}", {
@@ -114,7 +114,7 @@ realTest('real Docker crash cleans up its container', async () => {
 realTest('real Docker timeout cleans up its container', async () => {
   let name = '';
   const spawnFn: typeof spawn = ((command: string, args: readonly string[], options: object) => {
-    if (command === 'docker' && args[0] === 'run') name = args[args.indexOf('--name') + 1];
+    if (command === 'docker' && args[0] === 'start') name = args[args.length - 1];
     return spawn(command, args, options);
   }) as typeof spawn;
   const output = await run('while(true) {}', { timeoutMs: 1500, spawnFn });
