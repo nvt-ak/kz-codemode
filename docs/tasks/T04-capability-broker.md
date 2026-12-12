@@ -1,6 +1,6 @@
 ---
 id: T04
-status: todo
+status: implemented
 depends_on: [T03]
 requirements: [R1, R4, R6, R8, R9, R10, S5]
 ---
@@ -12,27 +12,27 @@ Runtime không được giữ upstream credentials. Broker trusted phải là co
 
 ## Scope and files
 
-New `src/execution/broker.ts` and protocol validators/tests; `src/policy.ts`, `src/upstream.ts`, trace/state modules. Chưa cần expose execute tới client.
+New `src/execution/broker.ts` and protocol validators/tests (`src/execution/broker.test.ts`); `src/policy.ts`, `src/upstream.ts`, trace/state modules. Chưa cần expose execute tới client.
 
 ## Work checklist
 
-- [ ] Chọn/ghi data-only framed IPC abstraction; không deserialize executable/prototype-bearing objects.
-- [ ] Validate schema và byte size trước parse/dispatch và trước trả kết quả.
-- [ ] Bind message vào execution ID + monotonic call ID + pending call; reject unknown/duplicate/replay/late response.
-- [ ] Resolve exact stable identity; check current non-degraded policy ngay trước dispatch.
-- [ ] Enforce call/concurrency/result/aggregate/trace budgets atomically dưới concurrent calls.
-- [ ] Queue hoặc deny khi concurrency full theo contract; pending queue cũng có cap.
-- [ ] Cancellation terminal đóng bridge, abort pending best-effort và không nhận call mới.
-- [ ] Trace event không chứa secrets/arguments/results mặc định; có policy version và timings/status.
-- [ ] Permission denial có exact identity + request ID nhưng không có auto-grant.
+- [x] Chọn/ghi data-only framed IPC abstraction; không deserialize executable/prototype-bearing objects.
+- [x] Validate schema và byte size trước parse/dispatch và trước trả kết quả.
+- [x] Bind message vào execution ID + monotonic call ID + pending call; reject unknown/duplicate/replay/late response.
+- [x] Resolve exact stable identity; check current non-degraded policy ngay trước dispatch.
+- [x] Enforce call/concurrency/result/aggregate/trace budgets atomically dưới concurrent calls.
+- [x] Queue hoặc deny khi concurrency full theo contract; pending queue cũng có cap.
+- [x] Cancellation terminal đóng bridge, abort pending best-effort và không nhận call mới.
+- [x] Trace event không chứa secrets/arguments/results mặc định; có policy version và timings/status.
+- [x] Permission denial có exact identity + request ID nhưng không có auto-grant.
 
 ## Verification and acceptance
 
-- [ ] Tests: forged identity, replay call ID, duplicate reply, malformed/oversized/deep payload đều fail closed.
-- [ ] Tests: revoke giữa hai inner calls chặn call sau; degraded policy chặn dispatch.
-- [ ] Tests: concurrent quota counters không oversubscribe; result/trace budgets độc lập.
-- [ ] Tests: cancellation/timeout cleanup và late reply không phát terminal thứ hai.
-- [ ] Broker tests không cần Docker và deterministic.
+- [x] Tests: forged identity, replay call ID, duplicate reply, malformed/oversized/deep payload fail closed (including own-key prototype checks).
+- [x] Tests: revoke giữa hai inner calls chặn call sau; degraded policy chặn dispatch.
+- [x] Tests: concurrent quota counters không oversubscribe; result/trace budgets độc lập (deterministic queue draining).
+- [x] Tests: cancellation/timeout cleanup và late reply không phát terminal thứ hai.
+- [x] Broker tests không cần Docker và deterministic.
 
 ## Handoff
 
@@ -40,7 +40,10 @@ T05 chỉ nhận bridge capability đã định nghĩa; runner không được g
 
 ## Evidence
 
-Chưa triển khai.
+- Environment: Node.js 22, TypeScript 5.9.3, macOS Darwin 27.0.0.
+- Command: `npm test`
+- Results: 44/44 tests passed (GREEN). Exhaustive test suite in `src/execution/broker.test.ts` covers allowed invocation, policy revocation, public boundary serialized JSON string / Uint8Array acceptance, raw byte size checks before parse, strict `validateSafeData` without invoking getters/toJSON/functions, cycle rejection, deep nesting (> 32) bounds, malformed JSON, prototype own-key checks (`__proto__`, `constructor`, `prototype`), forged execution IDs, deterministic non-cooperative upstream late success ignoring, outbound result safety validation, concurrent quotas with fair deterministic queue draining, and multibyte/byte boundary handling. Status: implemented pending re-review.
+- Architecture: Zero `any` usage, zero bracket access to internal state (clean public methods on `ExecutionStateManager`), unified cancellation state, and clean broker resource disposal (`dispose()`).
 
 ## Risks / blockers
 

@@ -24,7 +24,7 @@ policy:
       tool: read_document
 ```
 
-`policy.allow` là allowlist theo đúng cặp tên server và tên tool gốc; thiếu hoặc rỗng nghĩa là từ chối toàn bộ. Wildcard, prefix và fields bổ sung không được hỗ trợ. Tên tool, description hay MCP `readOnlyHint` không tự cấp quyền. Snapshot policy chuẩn hóa thứ tự và có version hash ổn định để các lớp native/execute có thể audit cùng một quyết định. Task T02 mới áp dụng evaluator này vào dispatch và hot reload; cấu hình T01 chưa tự chặn native calls.
+`policy.allow` là allowlist theo đúng cặp tên server và tên tool gốc; thiếu hoặc rỗng nghĩa là từ chối toàn bộ. Wildcard, prefix và fields bổ sung không được hỗ trợ. Tên tool, description hay MCP `readOnlyHint` không tự cấp quyền. Snapshot policy chuẩn hóa thứ tự và có version hash ổn định để các lớp native/execute có thể audit cùng một quyết định. Native dispatch áp dụng policy này; client hiện có phải được cấp quyền chính xác trước khi gọi tool.
 
 `command` và tên server không rỗng; `env`/`headers` là map string; `inheritEnv` chứa tên biến hợp lệ. `url` phải là HTTP(S). Timeout là số nguyên 1–2147483647 ms, mặc định idle 60 giây, tổng tối đa 300 giây. Progress reset idle timer; hard deadline độc lập không reset. List tools có timeout cho từng request nhưng không có deadline chung cho toàn bộ pagination hoặc initialization. Child stdio chỉ nhận `PATH`, các biến được chọn qua `inheritEnv`, và `env` tường minh; `env` là literal và ghi đè. Hạn chế truyền secret; file YAML có thể chứa giá trị nhạy cảm nên đặt ngoài version control và giới hạn quyền đọc.
 
@@ -37,3 +37,7 @@ node dist/cli.js serve --config gateway.yaml --port 20219
 ```
 
 Import chỉ in JSON preview và warnings, không ghi file hay chạy upstream. Codex đọc `mcp_servers` trong TOML; Claude đọc `mcpServers` ở root hoặc trong project được chọn chính xác qua `--scope` (scope không hỗ trợ Codex). Parser chỉ chấp nhận tập trường hạn chế và từ chối trường không hỗ trợ; server Codex disabled bị bỏ qua có warning. Giá trị env/header và arguments được redaction, trừ chuỗi có dạng chính xác `${NAME}`; argument cần khôi phục thủ công. URL có thể được biên tập lại; không giả định preview hoàn chỉnh hoặc dùng được ngay. Placeholder `${NAME}` không tự được thay thế khi runtime. Kiểm tra warning và cấu hình trước khi chạy; xem [migration](client-migration.md).
+
+## Reload policy
+
+Sau khi cập nhật hoặc thay thế atomically file cấu hình, gửi `SIGHUP` tới process gateway. Gateway đọc và validate toàn bộ file rồi publish policy mới atomically; kết nối upstream và MCP session không bị khởi tạo lại. Các thay đổi server khác cần restart và không được áp dụng bởi reload. CLI ghi trạng thái `healthy` hoặc `degraded` cùng hash version, không ghi nội dung cấu hình. Nếu file lỗi hoặc không đọc được, mọi dispatch mới bị từ chối; version còn lại chỉ là bằng chứng snapshot hợp lệ gần nhất, không cấp quyền. Sửa file và gửi lại `SIGHUP` để phục hồi; client có thể retry trong cùng session. Những call đã dispatch không bị thu hồi. Discovery hiển thị quyết định quyền nhưng catalog vẫn hiển thị, không dùng để bảo mật metadata.

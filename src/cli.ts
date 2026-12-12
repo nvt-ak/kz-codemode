@@ -34,8 +34,16 @@ async function main(args: string[]) {
       throw new Error("Invalid port");
     const gateway = await startGateway(await loadConfig(input), port);
     console.log(`Listening on http://127.0.0.1:${port}/mcp`);
+    console.log("Policy status", gateway.policyStatus());
+    const reload = () => {
+      void gateway.reloadPolicy(() => loadConfig(input)).then((status) => {
+        console.log("Policy status", status);
+      });
+    };
+    process.on("SIGHUP", reload);
     for (const signal of ["SIGINT", "SIGTERM"] as const)
       process.once(signal, () => {
+        process.off("SIGHUP", reload);
         void gateway.close().finally(() => process.exit());
       });
     return;

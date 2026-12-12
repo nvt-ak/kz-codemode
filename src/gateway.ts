@@ -12,6 +12,8 @@ import {
   localhostOriginValidation,
 } from "@modelcontextprotocol/node";
 import { configSchema, type ConfigInput } from "./config.js";
+import { createPolicySnapshot } from "./policy.js";
+import { dispatchUpstream } from "./upstream.js";
 
 type Tool = Awaited<ReturnType<Client["listTools"]>>["tools"][number];
 type Limits = { idleTimeoutMs?: number; maxTotalTimeoutMs?: number };
@@ -41,6 +43,23 @@ const publicName = (server: string, tool: string) =>
 
 export async function startGateway(input: ConfigInput, port = 20219) {
   const config = configSchema.parse(input);
+  let snapshot = createPolicySnapshot(config.policy);
+  let degraded = false;
+  let revision = 0;
+  const policyStatus = () => ({ state: degraded ? "degraded" : "healthy", version: snapshot.version });
+  const decision = (entry: Entry) => degraded
+    ? { allowed: false, reason: "policy_degraded", version: snapshot.version }
+    : snapshot.evaluate(entry.server, entry.original.name);
+  async function reloadPolicy(load: () => Promise<unknown>) {
+    const current = ++revision;
+    try {
+      const candidate = createPolicySnapshot(configSchema.parse(await load()).policy);
+      if (current === revision) { snapshot = candidate; degraded = false; }
+    } catch {
+      if (current === revision) degraded = true;
+    }
+    return policyStatus();
+  }
   const clients: Client[] = [];
   const downstream = new Set<Server>();
   let entries = new Map<string, Entry>();
@@ -209,33 +228,29 @@ export async function startGateway(input: ConfigInput, port = 20219) {
         if (mode === "native") {
           const entry = entries.get(name);
           if (!entry) throw new Error("Unknown tool");
+          if (!decision(entry).allowed) throw new Error("Policy denied");
           const meta = context.mcpReq._meta ?? request.params._meta;
           const token = meta?.progressToken;
-          const forwardedMeta = meta ? { ...meta } : undefined;
-          if (forwardedMeta) delete forwardedMeta.progressToken;
           try {
-            return await entry.client.callTool(
-              {
-                name: entry.original.name,
-                arguments: args,
-                ...(forwardedMeta ? { _meta: forwardedMeta } : {}),
+            const res = await dispatchUpstream({
+              entry,
+              args,
+              signal: context.mcpReq.signal,
+              meta,
+              progressToken: token,
+              onProgress: (progress) => {
+                if (token !== undefined) {
+                  void context.mcpReq
+                    .notify({
+                      method: "notifications/progress",
+                      params: { ...progress, progressToken: token },
+                    })
+                    .catch(() => {});
+                }
               },
-              {
-                ...limitsFor(entry.limits),
-                signal: requestDeadline(context.mcpReq.signal, limitsFor(entry.limits).maxTotalTimeout),
-                resetTimeoutOnProgress: true,
-                onprogress: (progress) => {
-                  if (token !== undefined) {
-                    void context.mcpReq
-                      .notify({
-                        method: "notifications/progress",
-                        params: { ...progress, progressToken: token },
-                      })
-                      .catch(() => {});
-                  }
-                },
-              },
-            );
+              isExecutionMode: false,
+            });
+            return res.result as unknown as Awaited<ReturnType<Client["callTool"]>>;
           } catch {
             throw new Error("Upstream tool call failed");
           }
@@ -253,6 +268,7 @@ export async function startGateway(input: ConfigInput, port = 20219) {
               server: entry.server,
               originalName: entry.original.name,
               description: entry.original.description,
+              permission: decision(entry),
             }));
           return { content: [{ type: "text", text: JSON.stringify(result) }] };
         }
@@ -267,6 +283,7 @@ export async function startGateway(input: ConfigInput, port = 20219) {
                   name: entry.name,
                   server: entry.server,
                   tool: entry.original,
+                  permission: decision(entry),
                 }),
               },
             ],
@@ -310,6 +327,8 @@ export async function startGateway(input: ConfigInput, port = 20219) {
   }
   return {
     http,
+    reloadPolicy,
+    policyStatus,
     async close() {
       await Promise.allSettled(
         [...sessions.values()].map((s) => s.transport.close()),
