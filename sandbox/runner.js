@@ -105,6 +105,53 @@ async function main() {
   const jsonObj = vm.getProp(vm.global, "JSON");
   const jsonStringify = vm.getProp(jsonObj, "stringify");
 
+  // Strict JSON serialization inside the sandbox: JSON.stringify alone
+  // would silently drop function/undefined properties, convert cyclic
+  // structures and non-finite numbers, so reject them explicitly.
+  const strictStringifyFn = vm.unwrapResult(
+    vm.evalCode(
+      `(v) => JSON.stringify(v, (k, val) => {
+        const t = typeof val;
+        if (t === "function" || t === "symbol" || t === "bigint")
+          throw new Error("Unsupported non-JSON value: " + t);
+        if (t === "number" && !Number.isFinite(val))
+          throw new Error("Unsupported non-JSON value: non-finite number");
+        if (val === undefined && k !== "")
+          throw new Error("Unsupported non-JSON value: undefined");
+        return val;
+      })`,
+    ),
+  );
+  const strictSerialize = (handle) => {
+    const out = vm.unwrapResult(
+      vm.callFunction(strictStringifyFn, jsonObj, handle),
+    );
+    try {
+      return vm.dump(out);
+    } finally {
+      out.dispose();
+    }
+  };
+  const typeofFn = vm.unwrapResult(
+    vm.evalCode(`(v) => typeof v`),
+  );
+  const typeofValue = (handle) => {
+    const out = vm.unwrapResult(
+      vm.callFunction(typeofFn, jsonObj, handle),
+    );
+    try {
+      return vm.getString(out);
+    } finally {
+      out.dispose();
+    }
+  };
+  const fatalCall = (code, message) => {
+    process.stdout.write(
+      JSON.stringify({ success: false, error: { code, message } }) + "\n",
+    );
+    return vm.undefined;
+  };
+
   // Expose mcp.call bridge as async function returning a QuickJS promise
   const mcpObj = vm.newObject();
   const callFn = vm.newFunction(
@@ -128,28 +175,74 @@ async function main() {
         return vm.undefined;
       }
 
-      const pairArr = vm.newArray();
-      vm.setProp(pairArr, 0, serverHandle);
-      vm.setProp(pairArr, 1, toolHandle);
-      const pairJsonHandle = vm.unwrapResult(
-        vm.callFunction(jsonStringify, jsonObj, pairArr),
-      );
-      pairArr.dispose();
-      const [server, tool] = JSON.parse(vm.getString(pairJsonHandle));
-      pairJsonHandle.dispose();
-      if (typeof server !== "string" || typeof tool !== "string") {
-        process.stdout.write(
-          JSON.stringify({
-            success: false,
-            error: {
-              code: "TOOL_ERROR",
-              message: "mcp.call server and tool must be strings",
-            },
-          }) + "\n",
+      let server;
+      let tool;
+      let effectiveArgsHandle = argsHandle;
+      try {
+        const firstType = typeofValue(serverHandle);
+        if (firstType === "string") {
+          if (typeofValue(toolHandle) !== "string") {
+            return fatalCall(
+              "TOOL_ERROR",
+              "mcp.call server and tool must be strings (or pass a toolRef object)",
+            );
+          }
+          server = JSON.parse(strictSerialize(serverHandle));
+          tool = JSON.parse(strictSerialize(toolHandle));
+        } else if (firstType === "object") {
+          const first = JSON.parse(strictSerialize(serverHandle));
+          if (
+            first === null ||
+            typeof first !== "object" ||
+            Array.isArray(first)
+          ) {
+            return fatalCall(
+              "TOOL_ERROR",
+              "mcp.call server and tool must be strings (or pass a toolRef object)",
+            );
+          }
+          const keys = Object.keys(first);
+          if (
+            keys.length !== 2 ||
+            typeof first.server !== "string" ||
+            typeof first.tool !== "string"
+          ) {
+            return fatalCall(
+              "TOOL_ERROR",
+              "mcp.call toolRef must be exactly { server, tool } with string values",
+            );
+          }
+          if (strictSerialize(argsHandle) !== undefined) {
+            return fatalCall(
+              "TOOL_ERROR",
+              "mcp.call(toolRef, arguments) takes exactly two arguments",
+            );
+          }
+          server = first.server;
+          tool = first.tool;
+          effectiveArgsHandle = toolHandle;
+        } else {
+          return fatalCall(
+            "TOOL_ERROR",
+            "mcp.call server and tool must be strings (or pass a toolRef object)",
+          );
+        }
+      } catch (err) {
+        return fatalCall(
+          "TOOL_ERROR",
+          `mcp.call arguments are not a JSON value: ${err.message}`,
         );
-        return vm.undefined;
       }
-      const argsJson = vm.dump(argsHandle);
+      let argsJson;
+      try {
+        const argsText = strictSerialize(effectiveArgsHandle);
+        argsJson = argsText === undefined ? undefined : JSON.parse(argsText);
+      } catch (err) {
+        return fatalCall(
+          "TOOL_ERROR",
+          `mcp.call arguments are not a JSON value: ${err.message}`,
+        );
+      }
 
       const promise = vm.newPromise();
       const callId = "call-" + Math.random().toString(36).substring(2, 9);
@@ -208,10 +301,20 @@ async function main() {
     const resolvedResult = await vm.resolvePromise(promiseHandle);
 
     const resolvedHandle = vm.unwrapResult(resolvedResult);
-    const finalResult = vm.dump(resolvedHandle);
-    resolvedHandle.dispose();
+    let finalJson;
+    try {
+      finalJson = strictSerialize(resolvedHandle);
+    } finally {
+      resolvedHandle.dispose();
+    }
 
-    console.log(JSON.stringify({ success: true, result: finalResult }));
+    console.log(
+      JSON.stringify(
+        finalJson === undefined
+          ? { success: true }
+          : { success: true, result: JSON.parse(finalJson) },
+      ),
+    );
   } catch (err) {
     console.log(
       JSON.stringify({
@@ -224,6 +327,8 @@ async function main() {
     try {
       runtime.executePendingJobs();
     } catch {}
+    typeofFn.dispose();
+    strictStringifyFn.dispose();
     jsonStringify.dispose();
     jsonObj.dispose();
     vm.dispose();

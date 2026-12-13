@@ -40,4 +40,15 @@ Import chỉ in JSON preview và warnings, không ghi file hay chạy upstream. 
 
 ## Reload policy
 
-Sau khi cập nhật hoặc thay thế atomically file cấu hình, gửi `SIGHUP` tới process gateway. Gateway đọc và validate toàn bộ file rồi publish policy mới atomically; kết nối upstream và MCP session không bị khởi tạo lại. Các thay đổi server khác cần restart và không được áp dụng bởi reload. CLI ghi trạng thái `healthy` hoặc `degraded` cùng hash version, không ghi nội dung cấu hình. Nếu file lỗi hoặc không đọc được, mọi dispatch mới bị từ chối; version còn lại chỉ là bằng chứng snapshot hợp lệ gần nhất, không cấp quyền. Sửa file và gửi lại `SIGHUP` để phục hồi; client có thể retry trong cùng session. Những call đã dispatch không bị thu hồi. Discovery hiển thị quyết định quyền nhưng catalog vẫn hiển thị, không dùng để bảo mật metadata.
+Sau khi cập nhật hoặc thay thế atomically file cấu hình, gửi `SIGHUP` tới process gateway. Gateway đọc và validate toàn bộ file rồi publish policy mới atomically; kết nối upstream và MCP session không bị khởi tạo lại. Các thay đổi server khác cần restart và không được áp dụng bởi reload. CLI ghi trạng thái `healthy` hoặc `degraded` cùng hash version, không ghi nội dung cấu hình. Nếu file lỗi hoặc không đọc được, mọi dispatch mới bị từ chối; version còn lại chỉ là bằng chứng snapshot hợp lệ gần nhất, không cấp quyền. Sửa file và gửi lại `SIGHUP` để phục hồi; client có thể retry trong cùng session. Những call đã dispatch không bị thu hồi. Discovery hiển thị quyết định quyền nhưng catalog vẫn hiển thị, không dùng để bảo mật metadata. Execute cũng dùng snapshot mới: rerun trong cùng session bắt đầu lại từ đầu (không resume), denial trước đó không tự được cấp lại.
+
+## Execute (sandbox)
+
+YAML không có field sandbox. `execute` chỉ được bật khi biến môi trường `KZ_SANDBOX_IMAGE` được đặt lúc `serve` (tùy chọn `KZ_SANDBOX_IMAGE_ID` để pin image ID chính xác); thiếu biến hoặc isolation gate không đạt (daemon/profile/image không thuộc danh sách đã verify) thì `execute` không xuất hiện trong discovery và mọi lời gọi trực tiếp đều fail closed, không có fallback chạy thiếu cách ly. Build image tại chỗ:
+
+```sh
+docker build -t kz-codemode-sandbox:latest sandbox/
+KZ_SANDBOX_IMAGE=kz-codemode-sandbox:latest node dist/cli.js serve --config gateway.yaml
+```
+
+Giới hạn mặc định của execute (CLI không cấu hình qua YAML/env): `code` và `arguments` tối đa 64 KiB mỗi phần; quota 32 calls, concurrency 4, 256 KiB mỗi kết quả upstream, 512 KiB aggregate, 256 KiB output cuối, 64 KiB trace. Giá trị trả về và arguments của `mcp.call` phải là JSON thuần (function/symbol/bigint/cyclic/số không hữu hạn/`undefined` lồng nhau bị từ chối tường minh).

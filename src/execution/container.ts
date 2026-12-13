@@ -148,10 +148,22 @@ export async function runInContainer(
 
   let cleanupPromise: Promise<void> | undefined;
   let ownedId: string | undefined;
+  let pendingRecovery: ContainerCleanupPending | undefined;
   const cleanupContainer = (): Promise<void> => {
-    if (!ownedId) return cleanupPromise ?? Promise.resolve();
     if (!cleanupPromise) {
-      const attempt = lifecycle.cleanup(ownedId);
+      const attempt = (async () => {
+        if (ownedId) {
+          await lifecycle.cleanup(ownedId);
+        } else if (pendingRecovery) {
+          // Retry unresolved ownership: recover() only returns an ID whose
+          // name, owner token, and sandbox label all match this execution.
+          const recoveredId = await pendingRecovery.recover();
+          ownedId = recoveredId;
+          lifecycle.track(recoveredId);
+          pendingRecovery = undefined;
+          await lifecycle.cleanup(recoveredId);
+        }
+      })();
       cleanupPromise = attempt;
       void attempt.catch(() => {
         if (cleanupPromise === attempt) cleanupPromise = undefined;
@@ -194,8 +206,9 @@ export async function runInContainer(
     lifecycle.track(ownedId);
   } catch (error) {
     if (error instanceof ContainerCleanupPending) {
-      cleanupPromise = Promise.reject(error);
-      void cleanupPromise.catch(() => {});
+      // Retain the recovery handle and the runtime registration so a later
+      // ContainerRuntime.closeAll() can retry exact-ownership cleanup.
+      pendingRecovery = error;
       return {
         status: "failed",
         truncations: [],
@@ -636,6 +649,9 @@ export async function runInContainer(
     finishExecution(output);
     return output;
   } finally {
-    if (!ownedId || lifecycle.activeIds().length === 0) unregisterRuntime?.();
+    // Keep the runtime registration while ownership is unresolved (tracked
+    // container or pending recovery) so closeAll() can retry cleanup.
+    if (lifecycle.activeIds().length === 0 && !pendingRecovery)
+      unregisterRuntime?.();
   }
 }

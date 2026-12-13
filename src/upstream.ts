@@ -17,6 +17,10 @@ export type UpstreamEntry = {
 
 export type UpstreamOptions = {
   entry: UpstreamEntry;
+  // Exact tool name to forward. Execution dispatch must pass the
+  // policy-checked requested tool; entry.original.name is only the
+  // per-server fallback used by native dispatch.
+  toolName?: string;
   args?: Record<string, unknown>;
   signal?: AbortSignal;
   meta?: Record<string, unknown>;
@@ -46,7 +50,10 @@ export function requestDeadline(signal: AbortSignal | undefined, ms: number) {
 }
 
 export async function dispatchUpstream(options: UpstreamOptions): Promise<UpstreamResult> {
-  const { entry, args, signal, meta, progressToken, onProgress, quotas, isExecutionMode } = options;
+  const { entry, toolName, args, signal, meta, progressToken, onProgress, quotas, isExecutionMode } = options;
+  if (toolName !== undefined && toolName.length === 0) {
+    throw new ExecutionError('TOOL_ERROR', 'Upstream tool name must not be empty');
+  }
   if (signal?.aborted) {
     throw new ExecutionError('CANCELLED', 'Upstream call cancelled before start');
   }
@@ -62,7 +69,7 @@ export async function dispatchUpstream(options: UpstreamOptions): Promise<Upstre
   try {
     rawResult = await entry.client.callTool(
       {
-        name: entry.original.name,
+        name: toolName ?? entry.original.name,
         arguments: args,
         ...(forwardedMeta ? { _meta: forwardedMeta } : {}),
       },

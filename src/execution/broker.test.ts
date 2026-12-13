@@ -736,3 +736,65 @@ test("recoverable error bytes count against aggregate quota and trace excludes u
   assert.equal(trace.includes("secret-result"), false);
   assert.equal(trace.includes("secret-token"), false);
 });
+
+test("broker forwards the policy-checked requested tool name, not the per-server entry name", async () => {
+  const forwarded: string[] = [];
+  const client = {
+    callTool: async (request: { name: string }) => {
+      forwarded.push(request.name);
+      return { content: [{ type: "text", text: "ok" }] };
+    },
+  } as unknown as Client;
+  // Per-server entry deliberately carries a different original.name.
+  const upstreams = createTestUpstageMap(client);
+  const broker = new CapabilityBroker({
+    executionId: "forward-tool-name",
+    policy: createPolicySnapshot({
+      allow: [{ server: "server-a", tool: "other-tool" }],
+    }),
+    upstreams,
+  });
+  const res = await broker.invokeTrusted({
+    executionId: "forward-tool-name",
+    server: "server-a",
+    tool: "other-tool",
+    arguments: { q: 1 },
+  });
+  assert.equal(res.success, true);
+  assert.deepEqual(forwarded, ["other-tool"]);
+});
+
+test("broker policy denial carries exact identity and config suggestion without granting access", async () => {
+  const broker = new CapabilityBroker({
+    executionId: "denial-suggestion",
+    policy: createPolicySnapshot({ allow: [] }),
+    upstreams: new Map(),
+  });
+  const err = await broker
+    .invokeTrusted({
+      executionId: "denial-suggestion",
+      server: "alpha",
+      tool: "secret_tool",
+      arguments: {},
+    })
+    .then(
+      () => null,
+      (e: unknown) => e,
+    );
+  assert.ok(err instanceof ExecutionError);
+  assert.equal(err.code, "POLICY_DENIED");
+  const details = err.details as {
+    server: string;
+    tool: string;
+    configSuggestions: { policy: { allow: Array<{ server: string; tool: string }> } };
+  };
+  assert.equal(details.server, "alpha");
+  assert.equal(details.tool, "secret_tool");
+  assert.deepEqual(details.configSuggestions.policy.allow, [
+    { server: "alpha", tool: "secret_tool" },
+  ]);
+  assert.equal(
+    broker.getState().error?.details,
+    err.details,
+  );
+});

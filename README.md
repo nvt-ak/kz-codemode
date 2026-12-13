@@ -1,6 +1,6 @@
 # kz-codemode
 
-A minimal single-user local MCP gateway. It connects configured stdio or Streamable HTTP upstreams and offers a discovery interface or native tool proxy. This is not a production security boundary: there is no authentication, authorization, multitenancy, sandbox, persistence, or remote deployment support. Any local process able to connect can call native upstream tools and exercise their privileges. Only connect trusted upstreams and clients.
+A minimal single-user local MCP gateway. It connects configured stdio or Streamable HTTP upstreams and offers a discovery interface, a native tool proxy, and an opt-in gated `execute` tool that runs agent JavaScript in a hardened one-shot QuickJS container. This is not a production security boundary: there is no authentication, multitenancy, persistence, or remote deployment support, and any local process able to connect can call tools. Only connect trusted upstreams and clients. See [security model](docs/security-model.md) for the exact supported profile and residual risks.
 
 ## Start
 
@@ -33,6 +33,26 @@ node dist/cli.js serve --config gateway.yaml
 
 The listener binds `127.0.0.1:20219` (override port with `--port`). It validates Host and Origin headers. MCP endpoint `/mcp` exposes `search` and `describe`; `/mcp?codemode=false` exposes native tools. The query mode must remain unchanged throughout an HTTP session. Native names use a bounded stable SHA-256 identifier of the upstream and original name; a collision fails discovery rather than routing ambiguously. Refresh replaces the discovery snapshot only after every upstream is listed successfully, and sends list-changed notifications. A failed refresh keeps the previous snapshot. There is no automatic reconnect.
 
+## Code execution (opt-in, gated)
+
+`execute` is registered only when the operator sets `KZ_SANDBOX_IMAGE` (and optionally pins `KZ_SANDBOX_IMAGE_ID`) and the isolation profile gate passes at startup (supported profile: Docker `linux/arm64` with the hardened container flags verified by a live probe). Without a configured image or a passing gate, `execute` is omitted from discovery, direct calls fail closed, and code is never run without isolation — there is no fallback. Build the image from `sandbox/` (pinned `node` base digest and `quickjs-emscripten` 0.32.0):
+
+```sh
+docker build -t kz-codemode-sandbox:latest sandbox/
+KZ_SANDBOX_IMAGE=kz-codemode-sandbox:latest node dist/cli.js serve --config gateway.yaml
+```
+
+The model-visible schema is `{ code: string, arguments?: object }`. Inside the sandbox, `args` holds the passed arguments and `mcp.call` is the only capability:
+
+```js
+const item = mcp.json(await mcp.call("alpha", "lookup", { id: args.id }));
+// Equivalent toolRef form using the { server, tool } pair from search/describe:
+const item2 = mcp.json(await mcp.call({ server: "alpha", tool: "lookup" }, { id: args.id }));
+return { item, item2 };
+```
+
+`mcp.text(res)` joins text content of a raw MCP tool envelope; `mcp.json(res)` parses it. Tool errors (`isError: true`) throw catchable errors recorded as warnings, so `try/catch` can continue with partial output; policy denials, malformed calls, and quota errors are fatal. The final result must be a JSON value — functions, symbols, bigint, cyclic structures, non-finite numbers, and nested `undefined` are rejected explicitly. Statically known literal `mcp.call` targets are policy-checked by AST preflight before any container starts (all denied tools are reported together with exact `configSuggestions`, and policy is never mutated); computed targets are checked again by the broker immediately before dispatch. After an operator policy hot reload (`SIGHUP`), rerunning `execute` in the same MCP session starts fresh from the beginning — results are never resumed or auto-retried. Sizes are bounded (code/arguments 64 KiB each; default quotas: 32 calls, concurrency 4, 256 KiB per result, 512 KiB aggregate, 256 KiB final output, 64 KiB trace). The default trace contains call status and byte counts only — no credentials, arguments, or results. Stale labeled containers from a killed gateway are reported at startup and removed only manually (see [operations](docs/operations.md)).
+
 ## Read-only configuration preview
 
 ```sh
@@ -45,7 +65,7 @@ Only the explicit file is read. No client configuration is changed, no imported 
 
 ## Technical spike and limitations
 
-The official MCP v2 SDK is used for clients, server and HTTP transport; tests exercise mock stdio and HTTP upstreams, pagination and native result forwarding. This does not establish behavior for every MCP version, schema dialect, upstream notification race or transport failure. Native input validation and upstream results are handled by the SDK and upstream; there is no independent arbitrary JSON Schema validation layer. Only tools are proxied, not resources or prompts. `search` and `describe` are discovery only. **Code execution is not implemented**: a sandbox escape, resource-limit and isolation spike is required before considering it. No sandbox safety claim is made.
+The official MCP v2 SDK is used for clients, server and HTTP transport; tests exercise mock stdio and HTTP upstreams, pagination and native result forwarding. This does not establish behavior for every MCP version, schema dialect, upstream notification race or transport failure. Native input validation and upstream results are handled by the SDK and upstream; there is no independent arbitrary JSON Schema validation layer. Only tools are proxied, not resources or prompts. `search` and `describe` are discovery; `execute`, when its isolation gate passes, runs inside a container with no network, host filesystem, credentials, or Node APIs and can only reach upstreams through the policy-checking broker. No safety claim is made beyond the verified `linux/arm64` profile in the [security model](docs/security-model.md).
 
 ## Upstream isolation and request limits
 
@@ -55,4 +75,4 @@ For each upstream, `idleTimeoutMs` (default 60000) and `maxTotalTimeoutMs` (defa
 
 ## Design decisions and next steps
 
-Inspired by the Shift audit, native names are deterministic hashes of upstream and original names; native results remain intact, including structured content, metadata and errors. Unsupported schema constructs must be reported explicitly rather than silently weakened when an execution interface is designed. No unisolated `execute` is provided: any future code execution requires a separately designed and reviewed isolation boundary. Future work includes broader cancellation and refresh-race tests, explicit authorization, and deployment/security design; none are implemented or implied by this local prototype.
+Inspired by the Shift audit, native names are deterministic hashes of upstream and original names; native results remain intact, including structured content, metadata and errors. Unsupported schema constructs must be reported explicitly rather than silently weakened when an execution interface is designed. `execute` is provided only behind the verified isolation profile gate; an unapproved or unavailable profile disables it without fallback, and policy denials never fall back to native/tools/call. Future work includes broader cancellation and refresh-race tests, explicit authorization, and deployment/security design; none are implemented or implied by this local prototype.

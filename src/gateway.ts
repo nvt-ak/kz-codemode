@@ -18,6 +18,7 @@ import { configSchema, type ConfigInput } from "./config.js";
 import { createPolicySnapshot } from "./policy.js";
 import { dispatchUpstream, type UpstreamEntry } from "./upstream.js";
 import { ContainerRuntime } from "./execution/container-runtime.js";
+import { ContainerLifecycle } from "./execution/container-lifecycle.js";
 import { verifyIsolationProfileGate } from "./execution/profile-gate.js";
 import type { Quotas } from "./execution/types.js";
 import {
@@ -68,6 +69,9 @@ export type GatewayOptions = Readonly<{
     image: string;
     expectedImageId?: string;
     verifyGate?: typeof verifyIsolationProfileGate;
+    // Read-only stale-container discovery at startup (injectable for tests).
+    // Discovered containers from prior instances are reported, never deleted.
+    discoverOrphans?: () => Promise<readonly string[]>;
     quotas?: Quotas;
     timeoutMs?: number;
     memoryLimitBytes?: number;
@@ -118,13 +122,30 @@ export async function startGateway(
       image: options.sandbox.image,
       expectedImageId: options.sandbox.expectedImageId,
     });
-    executeGate = gateResult.approved
-      ? {
-          approved: true,
-          image: gateResult.imageId,
-          expectedImageId: gateResult.imageId,
-        }
-      : { approved: false, reason: gateResult.reason };
+    if (gateResult.approved) {
+      let orphanedSandboxContainers: readonly string[] | undefined;
+      try {
+        const discover =
+          options.sandbox.discoverOrphans ??
+          (async () => new ContainerLifecycle().discover());
+        const discovered = await discover();
+        if (discovered.length > 0)
+          orphanedSandboxContainers = [...discovered];
+      } catch {
+        // Reporting only: a failed discovery must not change the gate
+        // decision already made by the live profile probe.
+      }
+      executeGate = {
+        approved: true,
+        image: gateResult.imageId,
+        expectedImageId: gateResult.imageId,
+        ...(orphanedSandboxContainers
+          ? { orphanedSandboxContainers }
+          : {}),
+      };
+    } else {
+      executeGate = { approved: false, reason: gateResult.reason };
+    }
   }
   const downstream = new Set<Server>();
   let entries = new Map<string, Entry>();
@@ -446,7 +467,11 @@ export async function startGateway(
     policyStatus,
     isolationStatus: () => executeGate,
     async close() {
-      await containerRuntime.closeAll().catch(() => {});
+      await containerRuntime.closeAll().catch(() => {
+        console.error(
+          "Container cleanup incomplete; any remaining labeled sandbox containers will be reported at next startup",
+        );
+      });
       await Promise.allSettled(
         [...sessions.values()].map((s) => s.transport.close()),
       );

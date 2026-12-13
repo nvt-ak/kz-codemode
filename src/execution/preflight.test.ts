@@ -120,6 +120,24 @@ test('handles malformed or incomplete code without throwing', () => {
   assert.deepEqual(extractStaticMcpCalls(code), [{ server: 'ok', tool: 'tool' }]);
 });
 
+test('extracts toolRef object form in both key orders and ignores dynamic ref values', () => {
+  const code = `
+    await mcp.call({ server: 'docs', tool: 'search' }, { q: 1 });
+    await mcp.call({ "tool": "read", 'server': "fs" }, {});
+    await mcp.call({ server, tool }, {});
+    await mcp.call({ server: srv, tool: 'read' }, {});
+    await mcp.call({ ...ref }, {});
+    await mcp.call(ref, {});
+    await mcp.call('docs', 'write', {});
+  `;
+
+  assert.deepEqual(extractStaticMcpCalls(code), [
+    { server: 'docs', tool: 'search' },
+    { server: 'fs', tool: 'read' },
+    { server: 'docs', tool: 'write' },
+  ]);
+});
+
 test('preflightExecuteCode collects multiple denied tools and builds exact configSuggestions without mutating policy', () => {
   const config = configSchema.parse({
     policy: {

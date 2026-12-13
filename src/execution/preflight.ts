@@ -554,11 +554,51 @@ function extractFirstTwoStaticArgs(
     }
   }
 
+  const first = args[0];
+
+  // toolRef object form: mcp.call({ server: "s", tool: "t" }, arguments)
+  // Keys may be identifiers or strings, in either order. Anything dynamic
+  // (spread, computed keys/values) is left to the runtime broker check.
+  if (first[0] && isToken(first[0], "punct", "{")) {
+    const fields = new Map<string, string>();
+    let cursor = 1;
+    let valid = true;
+    while (cursor < first.length && !isToken(first[cursor], "punct", "}")) {
+      const keyToken = first[cursor];
+      const valueToken = first[cursor + 2];
+      if (
+        (!isToken(keyToken, "identifier") && !isToken(keyToken, "string")) ||
+        !isToken(first[cursor + 1], "punct", ":") ||
+        !isToken(valueToken, "string")
+      ) {
+        valid = false;
+        break;
+      }
+      fields.set(keyToken.value, valueToken.value);
+      cursor += 3;
+      if (isToken(first[cursor], "punct", ",")) {
+        cursor++;
+      } else if (!isToken(first[cursor], "punct", "}")) {
+        valid = false;
+        break;
+      }
+    }
+    if (
+      valid &&
+      isToken(first[cursor], "punct", "}") &&
+      cursor === first.length - 1 &&
+      fields.has("server") &&
+      fields.has("tool")
+    ) {
+      return { server: fields.get("server")!, tool: fields.get("tool")! };
+    }
+    return null;
+  }
+
   if (args.length < 2) {
     return null;
   }
 
-  const first = args[0];
   const second = args[1];
   if (first.length !== 1 || second.length !== 1) {
     return null;

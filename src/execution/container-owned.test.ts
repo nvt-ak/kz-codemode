@@ -75,6 +75,7 @@ test("closeAll waits for aborted create recovery and removal", async () => {
   const removeGate = new Promise<void>((resolve) => { releaseRemove = resolve; });
   let name = "";
   let token = "";
+  let removed = false;
   const command: DockerCommand = async (args, options) => {
     if (args[0] === "image") return { code: 0, stdout: imageId, stderr: "" };
     if (args[0] === "create") {
@@ -96,12 +97,16 @@ test("closeAll waits for aborted create recovery and removal", async () => {
     if (args[0] === "inspect") {
       inspectStarted();
       await inspectGate;
+      // Real Docker: inspecting a removed container by ID fails.
+      if (removed && args[1] === containerId)
+        return { code: 1, stdout: "", stderr: "No such container" };
       return { code: 0, stdout: JSON.stringify([{ Id: containerId, Name: `/${name}`, Config: { Labels: { "kz-codemode.owner": token, "kz-codemode.sandbox": "true" } } }]), stderr: "" };
     }
     if (args[0] === "rm") {
       assert.equal(args.at(-1), containerId);
       removeStarted();
       await removeGate;
+      removed = true;
       return { code: 0, stdout: "", stderr: "" };
     }
     throw new Error(`Unexpected command: ${args[0]}`);

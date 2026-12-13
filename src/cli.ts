@@ -47,6 +47,15 @@ async function main(args: string[]) {
     );
     console.log(`Listening on http://127.0.0.1:${port}/mcp`);
     console.log("Policy status", gateway.policyStatus());
+    if (sandboxImage) {
+      const isolation = gateway.isolationStatus();
+      console.log("Isolation status", isolation);
+      if (isolation.approved && isolation.orphanedSandboxContainers) {
+        console.error(
+          `Detected ${isolation.orphanedSandboxContainers.length} stale labeled sandbox container(s) from a previous instance; inspect with docker ps -a --filter label=kz-codemode.sandbox=true and remove exact IDs manually if confirmed disposable`,
+        );
+      }
+    }
     const reload = () => {
       void gateway
         .reloadPolicy(() => loadConfig(input))

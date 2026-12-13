@@ -2,7 +2,7 @@
 
 ## Hiện tại: local trust, không phải security boundary
 
-Gateway không xác thực, phân quyền, phân biệt principal hay hỗ trợ nhiều tenant. Bất kỳ process cục bộ nào kết nối được có thể gọi native tool với toàn bộ quyền upstream. Loopback, Host/Origin validation giảm một số đường truy cập ngoài ý muốn, không thay thế authentication; không expose gateway ra mạng hoặc dùng trên máy có người dùng không tin cậy. Không có execute hay sandbox.
+Gateway không xác thực, phân biệt principal hay hỗ trợ nhiều tenant. Bất kỳ process cục bộ nào kết nối được có thể gọi tool theo policy đã cấu hình. Loopback, Host/Origin validation giảm một số đường truy cập ngoài ý muốn, không thay thế authentication; không expose gateway ra mạng hoặc dùng trên máy có người dùng không tin cậy. `execute` là opt-in: chỉ bật khi operator đặt `KZ_SANDBOX_IMAGE` và isolation profile gate đạt; ngoài profile đã verify thì execute bị tắt fail-closed (xem mục Isolation verification gate bên dưới).
 
 Cấu hình stdio chạy command với quyền OS của gateway; HTTP upstream có thể nhận headers và thực hiện hành động với quyền riêng. Chỉ dùng server, config và client tin cậy. Endpoint HTTP do người vận hành cấu hình không có SSRF policy toàn diện. Timeout/cancellation không đảm bảo side effect upstream đã dừng. Không đặt secrets thật trong ví dụ, log hay version control. Preview redacts một số trường, không phải công cụ khử mọi dữ liệu nhạy cảm.
 
@@ -27,11 +27,12 @@ Threat model cần bao gồm client ác ý, prompt/tool injection, upstream bị
 - **Profile ID:** `docker-linux-arm64-quickjs-0.32.0` (`src/execution/profile-gate.ts`, `verifyIsolationProfileGate()`)
 - **Host / Daemon:** macOS `Darwin 27.0.0` (`arm64`), Node `v22.23.4`, Docker Server `29.8.2` (`linux/arm64`, OrbStack)
 - **Base image digest:** `node@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498`
-- **Sandbox image:** `kz-codemode-sandbox:latest` (`sha256:4e2edf4fdb8121cb9ab4a41971b76d02c53be1ad372d664a1ad22a00361e1217`), `quickjs-emscripten` `0.32.0` (MIT)
+- **Sandbox image:** `kz-codemode-sandbox:latest` (`sha256:52e21793a622baa4fd8c862ae0a8799d9edb4acbab4cc15ff7051f2cd71df6eb` tại thời điểm cập nhật T07; rebuild từ `sandbox/` sau khi sửa `runner.js` sẽ đổi ID), `quickjs-emscripten` `0.32.0` (MIT)
 - **Fail-closed:** Profile ngoài danh sách (`linux/amd64`, Windows, daemon không kết nối được, image ID mismatch, hoặc flag probe fail) bị từ chối với `{ approved: false }`.
 
 ### Residual Risks
 
 - QuickJS/WASM và Docker container không loại bỏ hoàn toàn rủi ro lỗ hổng zero-day trong V8/Node/QuickJS/Linux kernel hoặc Docker Desktop/OrbStack VM boundary.
 - Bằng chứng hiện tại chỉ áp dụng cho local single-user trust model trên profile `linux/arm64` đã kiểm thử, không phải chứng nhận production multi-tenant.
-- `execute` vẫn giữ trạng thái chưa đăng ký trong `src/gateway.ts` và `src/cli.ts` cho tới T07.
+- `execute` chỉ được đăng ký trong `tools/list` khi gate đạt tại startup; gọi trực tiếp khi gate không đạt sẽ fail closed và không chạy code. Mọi dispatch từ sandbox đi qua `CapabilityBroker`, nơi policy hiện tại được kiểm tra ngay trước khi gọi upstream với đúng tên tool đã kiểm tra.
+- Container không giữ credential, network hay socket của gateway nên một gateway bị SIGKILL không để lại reusable authority; container labeled còn sót của instance cũ được phát hiện read-only lúc khởi động (`orphanedSandboxContainers`) và chỉ được người vận hành xóa thủ công sau khi xác minh (xem [operations](operations.md)) — gateway không tự động xóa container của instance trước.

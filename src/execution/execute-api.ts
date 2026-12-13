@@ -24,10 +24,11 @@ export const EXECUTE_TOOL_DEFINITION = {
   name: "execute",
   description: [
     "Execute read-only JavaScript orchestration inside an isolated QuickJS sandbox.",
-    "Use `mcp.call(server, tool, arguments)` with `server` and `originalName` (or `toolRef`) from `search`/`describe`.",
-    "Passed `arguments` are available as `args`. Helpers: `mcp.text(res)` and `mcp.json(res)` extract text/JSON from raw MCP tool envelopes.",
+    "Call tools with `mcp.call(server, tool, arguments)` using the `server` and `originalName` fields from `search`/`describe`, or equivalently `mcp.call(toolRef, arguments)` where `toolRef` is exactly `{ server, tool }` from those results.",
+    "Passed `arguments` are available as `args`. Helpers: `mcp.text(res)` joins text content and `mcp.json(res)` parses it, extracting data from raw MCP tool envelopes returned by `mcp.call`.",
     "Example: `const r = await mcp.call('s', 't', { q: args.q }); return mcp.json(r);`",
-    "Tool errors (`isError: true`) can be caught with `try/catch` (recorded as warnings); policy denials and quota errors are fatal.",
+    "Return only a JSON value (no functions, symbols, bigint, cyclic, non-finite, or nested undefined values); unsupported values fail the execution explicitly.",
+    "Tool errors (`isError: true`) can be caught with `try/catch` (recorded as warnings); policy denials, malformed calls, and quota errors are fatal and are never auto-granted or retried.",
   ].join(" "),
   inputSchema: {
     type: "object" as const,
@@ -35,7 +36,7 @@ export const EXECUTE_TOOL_DEFINITION = {
       code: {
         type: "string",
         description:
-          "Async JavaScript body to execute (returns final JSON value).",
+          "Async JavaScript body to execute. Use `await mcp.call(server, tool, arguments)` or `await mcp.call({ server, tool }, arguments)`; return the final JSON value.",
       },
       arguments: {
         type: "object",
@@ -50,7 +51,15 @@ export const EXECUTE_TOOL_DEFINITION = {
 } as const;
 
 export type ExecuteGateState =
-  | Readonly<{ approved: true; image: string; expectedImageId?: string }>
+  | Readonly<{
+      approved: true;
+      image: string;
+      expectedImageId?: string;
+      // Read-only startup detection of labeled containers left by a
+      // previous (possibly SIGKILLed) gateway instance. Never deleted
+      // automatically: a prior instance's containers need operator action.
+      orphanedSandboxContainers?: readonly string[];
+    }>
   | Readonly<{ approved: false; reason: string }>;
 
 export type ExecuteApiResponse = Readonly<{

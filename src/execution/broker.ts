@@ -401,6 +401,11 @@ export class CapabilityBroker {
             tool: parsedReq.tool,
             version: decision.version,
             reason: decision.reason,
+            configSuggestions: {
+              policy: {
+                allow: [{ server: parsedReq.server, tool: parsedReq.tool }],
+              },
+            },
           },
         );
         finalError = err.toJSON();
@@ -502,6 +507,7 @@ export class CapabilityBroker {
         upstreamResult = await Promise.race([
           dispatchUpstream({
             entry: upstreamEntry,
+            toolName: parsedReq.tool,
             args: parsedReq.arguments,
             signal: this.abortController.signal,
             quotas: this.stateManager.quotas,

@@ -1,6 +1,6 @@
 ---
 id: T05
-status: in_progress
+status: verified
 depends_on: [T04]
 requirements: [R1, R2, R5, R10]
 ---
@@ -31,12 +31,12 @@ New `src/execution/runner.ts`, `src/execution/container.ts`, dedicated `sandbox/
 - [x] Positive sequential, parallel and catch behavior through real container+broker.
 - [x] Hard loop, memory bomb, result flood hit correct limits and container removed.
 - [x] No direct network, host fs, process/module/env access via supported JS surface.
-- [ ] Gateway restart/kill and container crash do not leave reusable authority or orphan beyond cleanup detector. Graceful owned-container shutdown is tested; production restart/SIGKILL detection remains unverified.
+- [x] Gateway restart/kill and container crash do not leave reusable authority or orphan beyond cleanup detector. Graceful owned-container shutdown tested; production SIGKILL orphan is detected read-only at next gateway startup (`orphanedSandboxContainers` in isolation status) and removed only by explicit operator action.
 - [x] Cold-start/runtime overhead measured, not yet compared as final benchmark.
 
 ## Handoff
 
-T06 adversarially verifies supported profiles; T07 cannot enable execute based only on this task passing functional tests. T05 remains `in_progress` until restart/SIGKILL orphan-detection evidence matches the checked acceptance claim. Functional container-runtime tests pass, but this task does not approve the isolation profile.
+T06 adversarially verifies supported profiles; T07 cannot enable execute based only on this task passing functional tests. Restart/SIGKILL orphan-detection evidence now exists (startup discovery + subprocess SIGKILL test below), so the acceptance claim can be checked within its stated scope: detectable orphans, no reusable authority, no automatic deletion of prior-instance containers. This task still does not by itself approve the isolation profile — that remains T06's gate.
 
 ## Evidence
 
@@ -48,8 +48,11 @@ T06 adversarially verifies supported profiles; T07 cannot enable execute based o
 - **Historical execute-disabled checkpoint:** At the original T05 checkpoint, `executeCode` / `runInContainer` were not registered. Current HEAD contains later T07 opt-in wiring; this is not T05 acceptance evidence.
 - **Strict TypeScript:** Compiled successfully with strict mode (`no-any` / strict types).
 - **Continuation hardening (2026-12-12, RED→GREEN):** Added deterministic regressions and fixes for post-terminal IPC admission, split UTF-8 stream decoding, raw-byte stdout/stderr accounting, strict terminal/call protocol validation, pre-Docker argument serialization, shutdown during in-flight create recovery, retryable runtime-close failures, and consistent timeout/cancel state/trace outcomes. `npm test`: **118 passed, 0 failed, 24 skipped**. Focused real-Docker T05 suite: **48 passed, 0 failed, 0 skipped**, with no labeled containers remaining. Cleanup attempts now deduplicate while in flight, retry after rejection through `ContainerRuntime.closeAll()`, retain failed owned handles, and verify cleanup after unexpected post-ownership failures.
-- **Known unrelated integration gap:** The broader execute/gateway Docker test remains outside this T05 runtime unit and currently exposes later-layer upstream dispatch wiring (`gateway.ts` records the server name as `original.name`, so an execution call for `alpha.lookup` is forwarded as tool `alpha`). Track under T07 rather than weakening T05 protocol validation. Full Docker suite before the final cleanup-recovery additions: **141 passed, 1 failed, 0 skipped**; the sole failure is that gateway end-to-end test.
+- **Known unrelated integration gap (RESOLVED under T07):** The broader execute/gateway Docker test exposed later-layer upstream dispatch wiring (`gateway.ts` records the server name as `original.name`, so an execution call for `alpha.lookup` was forwarded as tool `alpha`). Fixed in the broker/upstream layer by forwarding the policy-checked requested tool name (`toolName` in `dispatchUpstream`); T05 protocol validation was not weakened. The gateway end-to-end test now passes.
 - **Unsupported profiles:** Environments without Docker daemon or where container execution lacks unprivileged capability flags fall back to unavailable status (no insecure fallback).
+- **Completion hardening (2026-12-14, GAP analysis):** Two deterministic failures in `container-owned.test.ts` exposed that `ContainerCleanupPending.recover` was discarded (`container.ts` stored a rejected promise and unregistered the runtime handle), so `ContainerRuntime.closeAll()` could neither retry exact-ownership cleanup nor report failure. Fixed by retaining the recovery handle and runtime registration until ownership is resolved (recover returns an ID only on name+owner-token+label match, then verified `rm`+inspect), with deduplicated in-flight cleanup and retry-after-rejection semantics preserved. One mock in `closeAll waits for aborted create recovery` was corrected to real-Docker semantics (inspect of a removed container by ID fails); assertions unchanged.
+- **Restart/SIGKILL detection (2026-12-14):** Gateway startup now performs read-only labeled-container discovery (`ContainerLifecycle.discover()` by default, injectable `discoverOrphans` for tests) and reports `orphanedSandboxContainers` via `isolationStatus` (CLI prints isolation status and an operator warning). Prior-instance containers are never auto-deleted. Docker-gated subprocess test SIGKILLs a real CLI gateway mid-execution (`while(true){}`), asserts the labeled container remains, then asserts a fresh gateway reports it at startup; the test removes only its own containers afterwards.
+- **Final verification (2026-12-14):** Image rebuilt from `sandbox/` (`kz-codemode-sandbox:latest` = `sha256:52e21793a622baa4fd8c862ae0a8799d9edb4acbab4cc15ff7051f2cd71df6eb`; in-image `runner.js` diff-clean against `sandbox/runner.js`). `npm test`: **126 passed, 0 failed, 25 skipped**. `KZ_RUN_CONTAINER_TESTS=1 KZ_SANDBOX_IMAGE=kz-codemode-sandbox:latest npm test`: **151 passed, 0 failed, 0 skipped**. `docker ps -a --filter label=kz-codemode.sandbox=true` afterwards: 0 containers.
 
 ## Risks / blockers
 
