@@ -1,0 +1,81 @@
+{
+  "versions": {
+    "claudeCode": "2.1.332 (Claude Code)",
+    "codex": "codex-cli 0.166.0",
+    "node": "v22.23.4",
+    "docker": "29.8.2 linux/aarch64",
+    "sandboxImageId": "sha256:52e21793a622baa4fd8c862ae0a8799d9edb4acbab4cc15ff7051f2cd71df6eb",
+    "sdk": {
+      "client": "2.5.0",
+      "server": "2.5.0",
+      "node": "2.1.2"
+    },
+    "hostArch": "arm64",
+    "platform": "darwin"
+  },
+  "phases": [
+    {
+      "client": "codex",
+      "phase": "A.execute-happy",
+      "pass": false,
+      "detail": "tools= counters=",
+      "session": null
+    },
+    {
+      "client": "codex",
+      "phase": "B.execute-denied-preflight",
+      "pass": false,
+      "detail": "counters delta=0 reply=codex-exit-1: Error loading config.toml: invalid transport in `mcp_servers.codex_app`",
+      "session": null
+    },
+    {
+      "client": "codex",
+      "phase": "C.same-session-grant-rerun",
+      "pass": false,
+      "detail": "counters=",
+      "session": null
+    },
+    {
+      "client": "codex",
+      "phase": "D.warning-not-complete",
+      "pass": false,
+      "detail": "reply=codex-exit-1: Error loading config.toml: invalid transport in `mcp_servers.codex_app`",
+      "session": null
+    },
+    {
+      "client": "codex",
+      "phase": "E.oversized-not-complete",
+      "pass": true,
+      "detail": "reply=codex-exit-1: Error loading config.toml: invalid transport in `mcp_servers.codex_app`",
+      "session": null
+    },
+    {
+      "client": "codex",
+      "phase": "F.native-deny(NEW session)",
+      "pass": false,
+      "detail": "reply=codex-exit-1: Error loading config.toml: invalid transport in `mcp_servers.codex_app` tools="
+    },
+    {
+      "client": "codex",
+      "phase": "F.native-allowed",
+      "pass": false,
+      "detail": "reply=codex-exit-1: Error loading config.toml: invalid transport in `mcp_servers.codex_app` tools="
+    },
+    {
+      "client": "codex",
+      "phase": "G.unavailable-runtime",
+      "pass": false,
+      "detail": "reply=codex-exit-1: Error loading config.toml: invalid transport in `mcp_servers.codex_app` tools="
+    }
+  ],
+  "clients": {
+    "codex": {
+      "threadId": null,
+      "usageTotal": null
+    }
+  },
+  "gatewayCountersTotal": 0,
+  "unavailableGatewayCounters": 0,
+  "generatedAt": "2026-12-13T23:38:13.483Z",
+  "failed": 7
+}

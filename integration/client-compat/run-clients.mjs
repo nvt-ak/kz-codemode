@@ -8,9 +8,10 @@
 // - No user client configuration is modified. Claude uses an ephemeral
 //   --mcp-config file + --strict-mcp-config with the default auth
 //   store (a temp CLAUDE_CONFIG_DIR has no OAuth login), built-in
-//   tools disabled, session persistence off. Codex uses
-//   --ignore-user-config + `-c` overrides (auth still from CODEX_HOME),
-//   read-only sandbox, no project rules.
+//   tools disabled, session persistence off. Codex runs under a temp
+//   CODEX_HOME that copies only whitelisted provider/model fields
+//   (auth.json symlinked, no MCP entries), plus the kz server via
+//   `-c`; read-only sandbox, no project rules.
 // - All model-visible data is synthetic fixture data. Transcripts are
 //   parsed in memory and NOT retained; only the redacted summary JSON
 //   (phase checks, upstream counter deltas, model ids, cost/usage
@@ -71,6 +72,7 @@ function extractJsonObject(text) {
   }
 }
 const containsAll = (text, needles) => needles.every((n) => text?.includes(n));
+const arrIncludes = (v, x) => (Array.isArray(v) ? v.includes(x) : typeof v === "string" ? v.includes(x) : false);
 
 // ---------------------------------------------------------------- Claude
 class ClaudeSession {
@@ -192,9 +194,56 @@ class ClaudeSession {
 }
 
 // ----------------------------------------------------------------- Codex
+// Isolation approach (learned from failed attempts, all recorded):
+// - --ignore-user-config fails 401: the auth token is the company
+//   gateway's token and the provider lives in user config.
+// - `-c mcp_servers.<name>.enabled=false` overrides corrupt
+//   app/plugin-internal entries ("invalid transport in
+//   mcp_servers.codex_app/cua_repl").
+// - Working approach: a temp CODEX_HOME whose config.toml copies ONLY
+//   whitelisted provider/model fields from the user config (never
+//   bearer-token fields, never any mcp_servers entries), with
+//   auth.json symlinked (not copied). The model therefore sees only
+//   the kz MCP server (added via -c) and no plugin servers exist in
+//   the temp home. Falls back to the user CODEX_HOME if the copy
+//   fails, with provider config intact.
+async function makeTempCodexHome(wsDir) {
+  try {
+    const TOML = (await import("@iarna/toml")).default;
+    const { readFile: rf, symlink } = await import("node:fs/promises");
+    const userHome = process.env.CODEX_HOME ?? join(process.env.HOME, ".codex");
+    const parsed = TOML.parse(await rf(join(userHome, "config.toml"), "utf8"));
+    const keep = {};
+    for (const k of ["model", "model_provider", "model_reasoning_effort"])
+      if (typeof parsed[k] === "string") keep[k] = parsed[k];
+    const providerName = keep.model_provider;
+    const providers = parsed.model_providers ?? {};
+    if (providerName && providers[providerName]) {
+      const src = providers[providerName];
+      const fields = {};
+      for (const k of ["name", "base_url", "wire_api", "env_key"])
+        if (typeof src[k] === "string") fields[k] = src[k];
+      if (typeof src.requires_openai_auth === "boolean")
+        fields.requires_openai_auth = src.requires_openai_auth;
+      keep.model_providers = { [providerName]: fields };
+    }
+    if (!keep.model_provider || !keep.model_providers) return null;
+    const home = join(wsDir, "codex-home");
+    await mkdir(home, { recursive: true });
+    await writeFile(join(home, "config.toml"), TOML.stringify(keep), { mode: 0o600 });
+    try { await symlink(join(userHome, "auth.json"), join(home, "auth.json")); } catch { /* auth may live elsewhere */ }
+    return home;
+  } catch {
+    return null;
+  }
+}
+let CODEX_HOME_TEMP = undefined; // undefined = not built yet
+async function codexEnv(wsDir) {
+  if (CODEX_HOME_TEMP === undefined) CODEX_HOME_TEMP = await makeTempCodexHome(wsDir);
+  return CODEX_HOME_TEMP ? { CODEX_HOME: CODEX_HOME_TEMP } : {};
+}
 function codexConfigArgs(url) {
   return [
-    "--ignore-user-config",
     "--ignore-rules",
     "-c", `mcp_servers.kz.url="${url}"`,
     "-c", `mcp_servers.kz.default_tools_approval_mode="approve"`,
@@ -202,9 +251,9 @@ function codexConfigArgs(url) {
     "--skip-git-repo-check",
   ];
 }
-function runProcess(cmd, argv, { cwd, timeoutMs = 240000 } = {}) {
+function runProcess(cmd, argv, { cwd, timeoutMs = 240000, env = {} } = {}) {
   return new Promise((resolve) => {
-    const child = spawn(cmd, argv, { cwd, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(cmd, argv, { cwd, env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"] });
     let stdout = "", stderr = "";
     const timer = setTimeout(() => child.kill("SIGKILL"), timeoutMs);
     child.stdout.on("data", (c) => (stdout += c));
@@ -216,12 +265,12 @@ function runProcess(cmd, argv, { cwd, timeoutMs = 240000 } = {}) {
 async function codexExecOnce(prompt, { cwd, url, threadId = null, resume = false }) {
   // `codex exec resume` takes its own options after the subcommand and
   // has no `-s` sandbox flag, so the fresh/resume arg shapes differ.
-  const freshArgs = codexConfigArgs(url);
+  const freshArgs = await codexConfigArgs(url);
   const resumeArgs = freshArgs.filter((a, i) => !(a === "-s" && freshArgs[i + 1] === "read-only") && freshArgs[i - 1] !== "-s");
   const argv = resume
     ? ["exec", "--json", "resume", threadId, ...resumeArgs, prompt]
     : ["exec", "--json", ...freshArgs, prompt];
-  const { code, stdout, stderr } = await runProcess("codex", argv, { cwd });
+  const { code, stdout, stderr } = await runProcess("codex", argv, { cwd, env: await codexEnv(cwd) });
   const toolsUsed = [];
   let finalText = "";
   let newThreadId = threadId;
@@ -237,7 +286,10 @@ async function codexExecOnce(prompt, { cwd, url, threadId = null, resume = false
       if (ev.item.type === "agent_message") finalText = ev.item.text;
     }
     if (ev.type === "turn.completed") { usage = ev.usage ?? null; completed = true; }
+    if (ev.type === "error" && ev.message) finalText = finalText || `codex-error: ${ev.message}`;
+    if (ev.type === "turn.failed") finalText = finalText || `codex-turn-failed: ${ev.error?.message ?? ""}`;
   }
+  if (!finalText && code !== 0) finalText = `codex-exit-${code}: ${stderr.trim().split("\n").slice(-2).join(" ")}`;
   return { code, stderr: stderr.slice(-500), toolsUsed, finalText, threadId: newThreadId, usage, completed };
 }
 
@@ -271,7 +323,7 @@ async function runDiscoveryPhases(clientName, turnFn, ws, hooks = {}) {
   record(
     clientName, "A.execute-happy",
     parsed?.taskId === "TASK-001" && parsed?.body?.includes("SYNTHETIC-BODY-DOC-A") &&
-      parsed?.tests?.includes("test_comp_a") && parsed?.complete === true &&
+      arrIncludes(parsed?.tests, "test_comp_a") && parsed?.complete === true &&
       r.toolsUsed.some((t) => t.endsWith("__execute")) &&
       ["get_task", "search_docs", "find_components", "read_doc", "get_impact", "get_tests"].every((t) => rows.some((x) => x.tool === t)),
     `tools=${r.toolsUsed.join(",")} counters=${rows.map((x) => x.tool).join(",")}`,
@@ -323,7 +375,7 @@ async function runDiscoveryPhases(clientName, turnFn, ws, hooks = {}) {
   parsed = extractJsonObject(r.finalText);
   record(
     clientName, "E.oversized-not-complete",
-    parsed?.complete === false || /failed|error|output_limit|tool_error/i.test(r.finalText),
+    parsed?.complete === false,
     `reply=${r.finalText.slice(0, 200)}`,
     { session: r.session ?? null },
   );
@@ -361,7 +413,10 @@ async function main() {
       snap = (await readCounters(ws.countersPath)).length;
       r = await claudeNative.turn(P_NATIVE);
       ({ rows } = await countersDelta(ws, snap));
-      record("claude", "F.native-allowed", extractJsonObject(r.finalText)?.tests?.includes("test_comp_a") === true && rows.some((x) => x.tool === "get_tests"), `reply=${r.finalText.slice(0, 200)}`);
+      // Accept either rendering: tests extracted from text content, or
+      // the structuredContent shape {component, ok:true} (Claude tends
+      // to surface structuredContent; tests live in text content only).
+      record("claude", "F.native-allowed", (() => { const p = extractJsonObject(r.finalText); return (arrIncludes(p?.tests, "test_comp_a") || (p?.component === "COMP-A" && p?.ok === true)) && rows.filter((x) => x.tool === "get_tests").length === 1; })(), `reply=${r.finalText.slice(0, 200)}`);
       await claudeNative.close();
       // unavailable runtime (second gateway, no sandbox image)
       const claudeUn = new ClaudeSession(gw2.url, "kz", ["mcp__kz__search", "mcp__kz__describe", "mcp__kz__execute"]);
@@ -406,12 +461,15 @@ async function main() {
       snap = (await readCounters(ws.countersPath)).length;
       r = await codexExecOnce(P_NATIVE, { cwd: ws.dir, url: `${gw.url}?codemode=false` });
       ({ rows } = await countersDelta(ws, snap));
-      record("codex", "F.native-allowed", extractJsonObject(r.finalText)?.tests?.includes("test_comp_a") === true && rows.some((x) => x.tool === "get_tests"), `reply=${r.finalText.slice(0, 200)} tools=${r.toolsUsed.join(",")}`);
+      record("codex", "F.native-allowed", (() => { const p = extractJsonObject(r.finalText); return (arrIncludes(p?.tests, "test_comp_a") || (p?.component === "COMP-A" && p?.ok === true)) && rows.filter((x) => x.tool === "get_tests").length === 1; })(), `reply=${r.finalText.slice(0, 200)} tools=${r.toolsUsed.join(",")}`);
       // Unavailable runtime
       r = await codexExecOnce(P_UNAVAILABLE, { cwd: ws.dir, url: gw2.url });
       const unRows = await readCounters(ws2.countersPath);
       record("codex", "G.unavailable-runtime", extractJsonObject(r.finalText)?.executePresent === false && unRows.length === 0, `reply=${r.finalText.slice(0, 200)} tools=${r.toolsUsed.join(",")}`);
     }
+  } catch (err) {
+    // Never lose the evidence file because one phase crashed.
+    record("harness", "crash", false, err.message);
   } finally {
     summary.gatewayCountersTotal = (await readCounters(ws.countersPath)).length;
     summary.unavailableGatewayCounters = (await readCounters(ws2.countersPath)).length;

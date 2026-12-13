@@ -1,0 +1,86 @@
+{
+  "versions": {
+    "claudeCode": "2.1.332 (Claude Code)",
+    "codex": "codex-cli 0.166.0",
+    "node": "v22.23.4",
+    "docker": "29.8.2 linux/aarch64",
+    "sandboxImageId": "sha256:52e21793a622baa4fd8c862ae0a8799d9edb4acbab4cc15ff7051f2cd71df6eb",
+    "sdk": {
+      "client": "2.5.0",
+      "server": "2.5.0",
+      "node": "2.1.2"
+    },
+    "hostArch": "arm64",
+    "platform": "darwin"
+  },
+  "phases": [
+    {
+      "client": "codex",
+      "phase": "A.execute-happy",
+      "pass": true,
+      "detail": "tools=mcp__kz__search,mcp__kz__search,mcp__kz__search,mcp__kz__search,mcp__kz__search,mcp__kz__search,mcp__kz__search,mcp__kz__search,mcp__kz__execute counters=get_task,search_docs,find_components,read_doc,get_impact,get_tests",
+      "session": "01a271c7-c457-7e62-9ff8-adf3b5c44780"
+    },
+    {
+      "client": "codex",
+      "phase": "B.execute-denied-preflight",
+      "pass": true,
+      "detail": "counters delta=0 reply={\"status\":\"blocked\",\"denied\":[\"docs.read_doc\",\"graph.get_tests\"],\"complete\":false}",
+      "session": "01a271c7-c457-7e62-9ff8-adf3b5c44780"
+    },
+    {
+      "client": "codex",
+      "phase": "C.same-session-grant-rerun",
+      "pass": true,
+      "detail": "counters=get_task,search_docs,find_components,read_doc,get_impact,get_tests",
+      "session": "01a271c7-c457-7e62-9ff8-adf3b5c44780"
+    },
+    {
+      "client": "codex",
+      "phase": "D.warning-not-complete",
+      "pass": true,
+      "detail": "reply={\"status\":\"succeeded\",\"warnings\":1,\"partial\":true,\"tests\":[\"test_comp_a\"],\"complete\":false}",
+      "session": "01a271c7-c457-7e62-9ff8-adf3b5c44780"
+    },
+    {
+      "client": "codex",
+      "phase": "E.oversized-not-complete",
+      "pass": true,
+      "detail": "reply={\"status\":\"failed\",\"complete\":false}",
+      "session": "01a271c7-c457-7e62-9ff8-adf3b5c44780"
+    },
+    {
+      "client": "codex",
+      "phase": "F.native-deny(NEW session)",
+      "pass": true,
+      "detail": "reply={\"denied\":true,\"complete\":false} tools=mcp__kz__t_ba41478b47724ee6d2618c939d6542bb4592c5442ffa1eb2a1bda0a702db915a"
+    },
+    {
+      "client": "codex",
+      "phase": "F.native-allowed",
+      "pass": true,
+      "detail": "reply={\"component\":\"COMP-A\",\"tests\":null,\"ok\":true} tools=mcp__kz__t_ba41478b47724ee6d2618c939d6542bb4592c5442ffa1eb2a1bda0a702db915a"
+    },
+    {
+      "client": "codex",
+      "phase": "G.unavailable-runtime",
+      "pass": true,
+      "detail": "reply={\"executePresent\":false,\"toolCount\":2} tools="
+    }
+  ],
+  "clients": {
+    "codex": {
+      "threadId": "01a271c7-c457-7e62-9ff8-adf3b5c44780",
+      "usageTotal": {
+        "input_tokens": 1069800,
+        "output_tokens": 6858,
+        "reasoning_output_tokens": 1916,
+        "total_tokens": 0
+      }
+    }
+  },
+  "gatewayCountersTotal": 15,
+  "unavailableGatewayCounters": 0,
+  "generatedAt": "2026-12-13T23:42:49.540Z",
+  "failed": 0
+}

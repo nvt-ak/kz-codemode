@@ -45,11 +45,16 @@ dispatched" claims.
   Client config isolation: Claude gets an ephemeral `--mcp-config` file +
   `--strict-mcp-config` (default auth store retained; a temp
   `CLAUDE_CONFIG_DIR` has no login), built-in tools disabled, session
-  persistence off. Codex gets `--ignore-user-config` + `-c` MCP overrides
-  (auth still from `CODEX_HOME`), read-only sandbox. No user MCP config is
-  modified. Transcripts are parsed in memory and discarded; only a redacted
-  summary (phase checks, counter deltas, model ids, cost/usage) lands in
-  `results/<timestamp>.json`.
+  persistence off. Codex runs under a temp `CODEX_HOME` whose `config.toml`
+  copies only whitelisted provider/model fields from the user config
+  (bearer-token fields and all `mcp_servers` entries excluded; `auth.json`
+  symlinked, not copied), plus the kz server via `-c`, read-only sandbox.
+  (`--ignore-user-config` fails auth against the configured gateway on
+  this machine, and `-c ...enabled=false` overrides corrupt
+  app/plugin-internal MCP entries — both recorded in T08 evidence.) No
+  user MCP config is modified. Transcripts are parsed in memory and
+  discarded; only a redacted summary (phase checks, counter deltas, model
+  ids, cost/usage) lands in `results/<timestamp>.json`.
 
 ## Endpoint truth exercised
 

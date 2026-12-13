@@ -31,9 +31,16 @@ Tầng transport của client thật (model-free): Claude Code `claude mcp list`
 
 Progress chỉ được forward khi downstream gửi `progressToken`; cancellation là cooperative (abort signal tới upstream), không rollback side effect. Các hành vi này đã kiểm chứng ở tầng SDK/mock; hành vi render của từng client với progress/cancellation chưa kiểm chứng được ở billed run (xem Blocker).
 
-## Blocker billed run (2026-12-14)
+## Billed real-client verification (2026-12-14)
 
-Cả hai client đều được cấu hình qua gateway công ty (`jwcsr02-gw.dev.kaopiz.com`, model alias `room-lead`/`room-supervisor`/`room-peer`). Billed attempts ngày 2026-12-14 (đã có duyệt cho synthetic-only run) đều bị gateway đó trả `503 Service temporarily unavailable: all targets were skipped by pre-dispatch filters` — kể cả một prompt đơn giản không liên quan MCP (Claude `-p` và Codex `exec` đều lỗi tương tự, 0 upstream counters). Đây là lỗi phía provider/gateway của môi trường, không phải gateway kz-codemode: probe model-free tới cùng endpoint vẫn pass. Không thay real-client evidence bằng mock; khi provider khôi phục, chạy lại đúng lệnh trong [testing](testing-benchmarks.md) và cập nhật bảng này bằng model id thực tế.
+Cả hai pinned clients đã hoàn thành workflow đại diện qua gateway thật với synthetic fixtures và upstream counters làm bằng chứng (chi tiết từng phase trong `integration/client-compat/results/`):
+
+- **Claude Code 2.1.332**, model thực tế `room-lead` (từ `modelUsage`), một process `claude -p --input-format stream-json` xuyên suốt phases discovery: dùng `search` **và** `describe`, một `execute` trả bundle đúng (counters đủ 6 tool), deny/SIGHUP-rerun cùng session, warnings không bị báo complete, oversized fail tường minh, native deny/allow, gateway không sandbox thì `execute` vắng mặt. Cost của run chính được ghi nhận bởi client là $0.78.
+- **Codex 0.166.0**, model `room-lead` qua provider trong user config: 8/8 phases pass trong một agent thread qua `exec resume` (mỗi phase là một MCP transport session mới — khác biệt đã xác nhận thực tế, policy snapshot của gateway áp dụng ngay cho session mới), dùng `search` + `execute` (model không cần `describe` vì `search` đã trả `toolRef`/permission), native phải dùng URL mode riêng ở session mới.
+- Renderer khác nhau đã quan sát: ở native `get_tests`, cả hai client đều trích `structuredContent` (`ok:true`) và có thể để trường suy từ text content thành `null` — client không làm mất dispatch, nhưng agent muốn lấy `tests` thì phải đọc text content của envelope.
+- Model tự viết code có biến thiên: trong 2 lần chạy lại Claude, phase A model viết execute thiếu một số call (gateway thực thi đúng phần được gửi, counters cho thấy rõ) trong khi các phase deny/native/truncation deterministic mọi lần. Đây là hành vi của model, không phải của transport; T09 tính cả các lượt viết lại.
+
+Cách ly config đã dùng: Claude dùng `--mcp-config` ephemeral + `--strict-mcp-config` (không ghi config gốc); Codex dùng `CODEX_HOME` tạm chỉ copy whitelist trường provider/model từ user config, symlink `auth.json`, không copy mục `mcp_servers` nào — hai cách thay thế (`--ignore-user-config` → 401 vì token là của gateway cấu hình; `-c ...enabled=false` → hỏng entry nội bộ `codex_app`/`cua_repl`) đã thử và ghi nhận thất bại trong T08 evidence.
 
 ## Giới hạn đã biết
 

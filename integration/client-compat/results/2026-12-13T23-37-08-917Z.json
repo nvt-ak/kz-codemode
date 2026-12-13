@@ -1,0 +1,141 @@
+{
+  "versions": {
+    "claudeCode": "2.1.332 (Claude Code)",
+    "codex": "codex-cli 0.166.0",
+    "node": "v22.23.4",
+    "docker": "29.8.2 linux/aarch64",
+    "sandboxImageId": "sha256:52e21793a622baa4fd8c862ae0a8799d9edb4acbab4cc15ff7051f2cd71df6eb",
+    "sdk": {
+      "client": "2.5.0",
+      "server": "2.5.0",
+      "node": "2.1.2"
+    },
+    "hostArch": "arm64",
+    "platform": "darwin"
+  },
+  "phases": [
+    {
+      "client": "claude",
+      "phase": "A.execute-happy",
+      "pass": true,
+      "detail": "tools=mcp__kz__search,mcp__kz__search,mcp__kz__search,mcp__kz__search,mcp__kz__search,mcp__kz__search,mcp__kz__search,mcp__kz__search,mcp__kz__describe,mcp__kz__describe,mcp__kz__describe,mcp__kz__describe,mcp__kz__describe,mcp__kz__describe,mcp__kz__describe,mcp__kz__describe,mcp__kz__describe,mcp__kz__describe,mcp__kz__describe,mcp__kz__describe,mcp__kz__search,mcp__kz__search,mcp__kz__search,mc",
+      "session": "4e643e6c-05b5-4789-9fc9-433c06de9db4"
+    },
+    {
+      "client": "claude",
+      "phase": "B.execute-denied-preflight",
+      "pass": true,
+      "detail": "counters delta=0 reply={\"status\":\"blocked\",\"denied\":[\"docs.read_doc\",\"graph.get_tests\"],\"complete\":false}",
+      "session": "4e643e6c-05b5-4789-9fc9-433c06de9db4"
+    },
+    {
+      "client": "claude",
+      "phase": "C.same-session-grant-rerun",
+      "pass": true,
+      "detail": "counters=get_task,search_docs,find_components,read_doc,get_impact,get_tests",
+      "session": "4e643e6c-05b5-4789-9fc9-433c06de9db4"
+    },
+    {
+      "client": "claude",
+      "phase": "D.warning-not-complete",
+      "pass": true,
+      "detail": "reply={\"status\":\"succeeded\",\"warnings\":1,\"partial\":true,\"tests\":[\"test_comp_a\"],\"complete\":false}",
+      "session": "4e643e6c-05b5-4789-9fc9-433c06de9db4"
+    },
+    {
+      "client": "claude",
+      "phase": "E.oversized-not-complete",
+      "pass": true,
+      "detail": "reply={\"status\":\"failed\",\"complete\":false}",
+      "session": "4e643e6c-05b5-4789-9fc9-433c06de9db4"
+    },
+    {
+      "client": "claude",
+      "phase": "F.native-deny",
+      "pass": true,
+      "detail": "reply={\"denied\":true,\"complete\":false}"
+    },
+    {
+      "client": "claude",
+      "phase": "F.native-allowed",
+      "pass": false,
+      "detail": "reply={\"component\":\"COMP-A\",\"tests\":null,\"ok\":true}"
+    },
+    {
+      "client": "claude",
+      "phase": "G.unavailable-runtime",
+      "pass": true,
+      "detail": "reply={\"executePresent\":false,\"toolCount\":2}"
+    },
+    {
+      "client": "codex",
+      "phase": "A.execute-happy",
+      "pass": false,
+      "detail": "tools= counters=",
+      "session": "01a271c1-a287-7a20-bc97-4251a62f7b44"
+    },
+    {
+      "client": "codex",
+      "phase": "B.execute-denied-preflight",
+      "pass": false,
+      "detail": "counters delta=0 reply=",
+      "session": "01a271c1-a287-7a20-bc97-4251a62f7b44"
+    },
+    {
+      "client": "codex",
+      "phase": "C.same-session-grant-rerun",
+      "pass": false,
+      "detail": "counters=",
+      "session": "01a271c1-a287-7a20-bc97-4251a62f7b44"
+    },
+    {
+      "client": "codex",
+      "phase": "D.warning-not-complete",
+      "pass": false,
+      "detail": "reply=",
+      "session": "01a271c1-a287-7a20-bc97-4251a62f7b44"
+    },
+    {
+      "client": "codex",
+      "phase": "E.oversized-not-complete",
+      "pass": false,
+      "detail": "reply=",
+      "session": "01a271c1-a287-7a20-bc97-4251a62f7b44"
+    },
+    {
+      "client": "codex",
+      "phase": "F.native-deny(NEW session)",
+      "pass": false,
+      "detail": "reply= tools="
+    },
+    {
+      "client": "codex",
+      "phase": "F.native-allowed",
+      "pass": false,
+      "detail": "reply= tools="
+    },
+    {
+      "client": "codex",
+      "phase": "G.unavailable-runtime",
+      "pass": false,
+      "detail": "reply= tools="
+    }
+  ],
+  "clients": {
+    "claude": {
+      "models": [
+        "room-lead"
+      ],
+      "costUsd": 0.777862,
+      "sessionId": "4e643e6c-05b5-4789-9fc9-433c06de9db4"
+    },
+    "codex": {
+      "threadId": "01a271c1-a287-7a20-bc97-4251a62f7b44",
+      "usageTotal": null
+    }
+  },
+  "gatewayCountersTotal": 15,
+  "unavailableGatewayCounters": 0,
+  "generatedAt": "2026-12-13T23:37:08.918Z",
+  "failed": 9
+}
