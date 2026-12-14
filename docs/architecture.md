@@ -10,6 +10,8 @@ Execute chạy trong container một-shot đã harden (QuickJS/WASM, network non
 
 Profile gate (`verifyIsolationProfileGate`) kiểm tra daemon platform, image ID/OS/arch chính xác và probe trực tiếp các hardened flags; profile lạ hoặc daemon không khả dụng thì fail closed: không đăng ký `execute`, không chạy code.
 
+Trạng thái phát hành (T10): `execute` là experimental opt-in trên profile này, không bật mặc định vì benchmark T09 chưa đạt S1/S2 — xem [release-checklist](release-checklist.md) để biết matrix đầy đủ và đường tắt/bật/rollback.
+
 ## Chưa hỗ trợ
 
 Hỗ trợ đa người dùng/remote, auth inbound, resource/prompt proxy và profile ngoài `linux/arm64` đã verify. Không suy ra các bảo đảm đó từ prototype này.

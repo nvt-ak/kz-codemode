@@ -38,7 +38,7 @@ Native mode dùng một mục riêng, ví dụ `[mcp_servers.kz_native]` với `
 
 ## Kiểm tra sau khi nối
 
-Trên từng client: thấy đủ `search`/`describe` (và `execute` khi gateway bật sandbox), gọi một thao tác synthetic an toàn, kiểm tra tool bị deny trả lỗi tường minh và tool được allow thành công. Nếu `execute` vắng mặt, kiểm tra `KZ_SANDBOX_IMAGE` lúc khởi động gateway và `Isolation status` của CLI — đừng dùng fallback chạy code ngoài sandbox.
+Trên từng client: thấy đủ `search`/`describe` (và `execute` khi gateway bật sandbox), gọi một thao tác synthetic an toàn, kiểm tra tool bị deny trả lỗi tường minh và tool được allow thành công. Nếu `execute` vắng mặt, kiểm tra `KZ_SANDBOX_IMAGE` lúc khởi động gateway và `Isolation status` của CLI — đừng dùng fallback chạy code ngoài sandbox. Vận hành mặc định theo T10 là không bật sandbox (experimental); khi cần tắt Code Mode phía client, giữ entry native (`?codemode=false`) và bỏ entry discovery/`execute`, đồng thời restart gateway không đặt `KZ_SANDBOX_IMAGE` — xem quy trình đã rehearsal trong [release-checklist](release-checklist.md).
 
 ## Rollback
 

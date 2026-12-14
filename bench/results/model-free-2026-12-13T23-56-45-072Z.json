@@ -1,0 +1,7540 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-13T23:56:45.072Z",
+  "tier": "model-free",
+  "env": {
+    "datasetVersion": "bench-v1",
+    "datasetHash": "e7dbdb2abcade25304c59e45cda4e676faf99792cbde354a9595864e045d8d79",
+    "gitCommit": "c5fc66550d3aecd7bbce3d563b4f615a2d56099f",
+    "gitWorktree": "dirty",
+    "gatewayVersion": "0.1.0",
+    "node": "v22.23.4",
+    "platform": "darwin/arm64",
+    "os": "ProductName:\t\tmacOS kernel=27.0.0",
+    "cpu": {
+      "brand": "Apple M3 Pro",
+      "cores": 11,
+      "memoryBytes": 19327352832
+    },
+    "hostArch": "arm64",
+    "docker": "29.8.2 linux/aarch64",
+    "sandboxImageId": "sha256:52e21793a622baa4fd8c862ae0a8799d9edb4acbab4cc15ff7051f2cd71df6eb",
+    "sandboxImageRef": "kz-codemode-sandbox:latest",
+    "clients": {
+      "claudeCode": "not-probed",
+      "codex": "not-probed"
+    },
+    "sdk": {
+      "client": "2.5.0",
+      "server": "2.5.0",
+      "node": "2.1.2"
+    },
+    "tokenizer": {
+      "package": "gpt-tokenizer",
+      "version": "4.1.2",
+      "encoding": "cl100k_base",
+      "kind": "proxy"
+    }
+  },
+  "method": {
+    "repsPerTask": 10,
+    "warmupPerTask": 2,
+    "tasks": [
+      "TASK-101",
+      "TASK-102",
+      "TASK-103"
+    ],
+    "gatewayStartupMs": 984,
+    "note": "Scripted perfect-model schedule; measures gateway/container/payloads, not billed model behaviour."
+  },
+  "records": [
+    {
+      "schemaVersion": 1,
+      "repId": "codemode-model-free-TASK-101-r0-warmup",
+      "client": "model-free",
+      "arm": "codemode-model-free",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-101",
+      "repIndex": 0,
+      "warmup": true,
+      "counted": false,
+      "startedAt": "2026-12-13T23:56:29.625Z",
+      "models": [],
+      "wallMs": 385,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 2,
+        "toolTurns": 1,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 1
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "docs.read_doc": 1,
+          "graph.get_impact": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 1417,
+          "bytes": 4539,
+          "chars": 4539
+        },
+        "intermediate": {
+          "proxyTokens": 1134,
+          "bytes": 4068,
+          "chars": 4068
+        },
+        "intermediateBreakdown": {
+          "result": {
+            "proxyTokens": 429,
+            "bytes": 1913,
+            "chars": 1913
+          },
+          "trace": {
+            "proxyTokens": 608,
+            "bytes": 1720,
+            "chars": 1720
+          },
+          "warnings": {
+            "proxyTokens": 1,
+            "bytes": 2,
+            "chars": 2
+          },
+          "envelopeOverheadApprox": {
+            "proxyTokens": 97,
+            "bytes": 435,
+            "chars": 435
+          }
+        },
+        "finalAnswer": {
+          "proxyTokens": 429,
+          "bytes": 1913,
+          "chars": 1913
+        },
+        "toolChannel": {
+          "proxyTokens": 2551,
+          "bytes": 8607,
+          "chars": 8607
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-101"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": {
+        "coldExecute": true,
+        "executeWallMs": 369,
+        "innerMs": 12,
+        "overheadMs": 357
+      },
+      "memory": {
+        "gatewayRssBytes": 99270656
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "57bc4da326b73a29"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "native-TASK-101-r0-warmup",
+      "client": "model-free",
+      "arm": "native",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-101",
+      "repIndex": 0,
+      "warmup": true,
+      "counted": false,
+      "startedAt": "2026-12-13T23:56:29.643Z",
+      "models": [],
+      "wallMs": 9,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 0,
+        "toolTurns": 3,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 0,
+        "toolsListInPrompt": true
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "docs.read_doc": 1,
+          "graph.get_impact": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 595,
+          "bytes": 2178,
+          "chars": 2178
+        },
+        "intermediate": {
+          "proxyTokens": 858,
+          "bytes": 3555,
+          "chars": 3555
+        },
+        "finalAnswer": {
+          "proxyTokens": 429,
+          "bytes": 1913,
+          "chars": 1913
+        },
+        "toolChannel": {
+          "proxyTokens": 1453,
+          "bytes": 5733,
+          "chars": 5733
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-101"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": null,
+      "memory": {
+        "gatewayRssBytes": 100483072
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "57bc4da326b73a29",
+      "codemodeToolsListCount": 3,
+      "goldenSanity": true,
+      "primaryDocSanity": "DOC-N1",
+      "primaryComponentSanity": "COMP-NORTH"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "codemode-model-free-TASK-101-r1-warmup",
+      "client": "model-free",
+      "arm": "codemode-model-free",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-101",
+      "repIndex": 1,
+      "warmup": true,
+      "counted": false,
+      "startedAt": "2026-12-13T23:56:29.968Z",
+      "models": [],
+      "wallMs": 316,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 2,
+        "toolTurns": 1,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 1
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "graph.get_impact": 1,
+          "docs.read_doc": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 1417,
+          "bytes": 4539,
+          "chars": 4539
+        },
+        "intermediate": {
+          "proxyTokens": 1135,
+          "bytes": 4068,
+          "chars": 4068
+        },
+        "intermediateBreakdown": {
+          "result": {
+            "proxyTokens": 429,
+            "bytes": 1913,
+            "chars": 1913
+          },
+          "trace": {
+            "proxyTokens": 609,
+            "bytes": 1720,
+            "chars": 1720
+          },
+          "warnings": {
+            "proxyTokens": 1,
+            "bytes": 2,
+            "chars": 2
+          },
+          "envelopeOverheadApprox": {
+            "proxyTokens": 97,
+            "bytes": 435,
+            "chars": 435
+          }
+        },
+        "finalAnswer": {
+          "proxyTokens": 429,
+          "bytes": 1913,
+          "chars": 1913
+        },
+        "toolChannel": {
+          "proxyTokens": 2552,
+          "bytes": 8607,
+          "chars": 8607
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-101"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": {
+        "coldExecute": false,
+        "executeWallMs": 308,
+        "innerMs": 7,
+        "overheadMs": 301
+      },
+      "memory": {
+        "gatewayRssBytes": 102793216
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "57bc4da326b73a29"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "native-TASK-101-r1-warmup",
+      "client": "model-free",
+      "arm": "native",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-101",
+      "repIndex": 1,
+      "warmup": true,
+      "counted": false,
+      "startedAt": "2026-12-13T23:56:29.983Z",
+      "models": [],
+      "wallMs": 8,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 0,
+        "toolTurns": 3,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 0,
+        "toolsListInPrompt": true
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "docs.read_doc": 1,
+          "graph.get_impact": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 595,
+          "bytes": 2178,
+          "chars": 2178
+        },
+        "intermediate": {
+          "proxyTokens": 858,
+          "bytes": 3555,
+          "chars": 3555
+        },
+        "finalAnswer": {
+          "proxyTokens": 429,
+          "bytes": 1913,
+          "chars": 1913
+        },
+        "toolChannel": {
+          "proxyTokens": 1453,
+          "bytes": 5733,
+          "chars": 5733
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-101"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": null,
+      "memory": {
+        "gatewayRssBytes": 103890944
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "57bc4da326b73a29",
+      "codemodeToolsListCount": 3,
+      "goldenSanity": true,
+      "primaryDocSanity": "DOC-N1",
+      "primaryComponentSanity": "COMP-NORTH"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "codemode-model-free-TASK-101-r0",
+      "client": "model-free",
+      "arm": "codemode-model-free",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-101",
+      "repIndex": 0,
+      "warmup": false,
+      "counted": true,
+      "startedAt": "2026-12-13T23:56:30.308Z",
+      "models": [],
+      "wallMs": 319,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 2,
+        "toolTurns": 1,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 1
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "graph.get_impact": 1,
+          "docs.read_doc": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 1417,
+          "bytes": 4539,
+          "chars": 4539
+        },
+        "intermediate": {
+          "proxyTokens": 1135,
+          "bytes": 4068,
+          "chars": 4068
+        },
+        "intermediateBreakdown": {
+          "result": {
+            "proxyTokens": 429,
+            "bytes": 1913,
+            "chars": 1913
+          },
+          "trace": {
+            "proxyTokens": 609,
+            "bytes": 1720,
+            "chars": 1720
+          },
+          "warnings": {
+            "proxyTokens": 1,
+            "bytes": 2,
+            "chars": 2
+          },
+          "envelopeOverheadApprox": {
+            "proxyTokens": 97,
+            "bytes": 435,
+            "chars": 435
+          }
+        },
+        "finalAnswer": {
+          "proxyTokens": 429,
+          "bytes": 1913,
+          "chars": 1913
+        },
+        "toolChannel": {
+          "proxyTokens": 2552,
+          "bytes": 8607,
+          "chars": 8607
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-101"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": {
+        "coldExecute": false,
+        "executeWallMs": 311,
+        "innerMs": 6,
+        "overheadMs": 305
+      },
+      "memory": {
+        "gatewayRssBytes": 106119168
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "57bc4da326b73a29"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "native-TASK-101-r0",
+      "client": "model-free",
+      "arm": "native",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-101",
+      "repIndex": 0,
+      "warmup": false,
+      "counted": true,
+      "startedAt": "2026-12-13T23:56:30.322Z",
+      "models": [],
+      "wallMs": 6,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 0,
+        "toolTurns": 3,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 0,
+        "toolsListInPrompt": true
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "docs.read_doc": 1,
+          "graph.get_impact": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 595,
+          "bytes": 2178,
+          "chars": 2178
+        },
+        "intermediate": {
+          "proxyTokens": 858,
+          "bytes": 3555,
+          "chars": 3555
+        },
+        "finalAnswer": {
+          "proxyTokens": 429,
+          "bytes": 1913,
+          "chars": 1913
+        },
+        "toolChannel": {
+          "proxyTokens": 1453,
+          "bytes": 5733,
+          "chars": 5733
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-101"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": null,
+      "memory": {
+        "gatewayRssBytes": 107200512
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "57bc4da326b73a29",
+      "codemodeToolsListCount": 3,
+      "goldenSanity": true,
+      "primaryDocSanity": "DOC-N1",
+      "primaryComponentSanity": "COMP-NORTH"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "codemode-model-free-TASK-101-r1",
+      "client": "model-free",
+      "arm": "codemode-model-free",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-101",
+      "repIndex": 1,
+      "warmup": false,
+      "counted": true,
+      "startedAt": "2026-12-13T23:56:30.630Z",
+      "models": [],
+      "wallMs": 302,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 2,
+        "toolTurns": 1,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 1
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "docs.read_doc": 1,
+          "graph.get_impact": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 1417,
+          "bytes": 4539,
+          "chars": 4539
+        },
+        "intermediate": {
+          "proxyTokens": 1135,
+          "bytes": 4068,
+          "chars": 4068
+        },
+        "intermediateBreakdown": {
+          "result": {
+            "proxyTokens": 429,
+            "bytes": 1913,
+            "chars": 1913
+          },
+          "trace": {
+            "proxyTokens": 609,
+            "bytes": 1720,
+            "chars": 1720
+          },
+          "warnings": {
+            "proxyTokens": 1,
+            "bytes": 2,
+            "chars": 2
+          },
+          "envelopeOverheadApprox": {
+            "proxyTokens": 97,
+            "bytes": 435,
+            "chars": 435
+          }
+        },
+        "finalAnswer": {
+          "proxyTokens": 429,
+          "bytes": 1913,
+          "chars": 1913
+        },
+        "toolChannel": {
+          "proxyTokens": 2552,
+          "bytes": 8607,
+          "chars": 8607
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-101"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": {
+        "coldExecute": false,
+        "executeWallMs": 292,
+        "innerMs": 3,
+        "overheadMs": 289
+      },
+      "memory": {
+        "gatewayRssBytes": 108642304
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "57bc4da326b73a29"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "native-TASK-101-r1",
+      "client": "model-free",
+      "arm": "native",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-101",
+      "repIndex": 1,
+      "warmup": false,
+      "counted": true,
+      "startedAt": "2026-12-13T23:56:30.643Z",
+      "models": [],
+      "wallMs": 6,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 0,
+        "toolTurns": 3,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 0,
+        "toolsListInPrompt": true
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "docs.read_doc": 1,
+          "graph.get_impact": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 595,
+          "bytes": 2178,
+          "chars": 2178
+        },
+        "intermediate": {
+          "proxyTokens": 858,
+          "bytes": 3555,
+          "chars": 3555
+        },
+        "finalAnswer": {
+          "proxyTokens": 429,
+          "bytes": 1913,
+          "chars": 1913
+        },
+        "toolChannel": {
+          "proxyTokens": 1453,
+          "bytes": 5733,
+          "chars": 5733
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-101"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": null,
+      "memory": {
+        "gatewayRssBytes": 108642304
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "57bc4da326b73a29",
+      "codemodeToolsListCount": 3,
+      "goldenSanity": true,
+      "primaryDocSanity": "DOC-N1",
+      "primaryComponentSanity": "COMP-NORTH"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "codemode-model-free-TASK-101-r2",
+      "client": "model-free",
+      "arm": "codemode-model-free",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-101",
+      "repIndex": 2,
+      "warmup": false,
+      "counted": true,
+      "startedAt": "2026-12-13T23:56:30.966Z",
+      "models": [],
+      "wallMs": 316,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 2,
+        "toolTurns": 1,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 1
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "graph.find_components": 1,
+          "docs.search_docs": 1,
+          "docs.read_doc": 1,
+          "graph.get_impact": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 1417,
+          "bytes": 4539,
+          "chars": 4539
+        },
+        "intermediate": {
+          "proxyTokens": 1137,
+          "bytes": 4068,
+          "chars": 4068
+        },
+        "intermediateBreakdown": {
+          "result": {
+            "proxyTokens": 429,
+            "bytes": 1913,
+            "chars": 1913
+          },
+          "trace": {
+            "proxyTokens": 611,
+            "bytes": 1720,
+            "chars": 1720
+          },
+          "warnings": {
+            "proxyTokens": 1,
+            "bytes": 2,
+            "chars": 2
+          },
+          "envelopeOverheadApprox": {
+            "proxyTokens": 97,
+            "bytes": 435,
+            "chars": 435
+          }
+        },
+        "finalAnswer": {
+          "proxyTokens": 429,
+          "bytes": 1913,
+          "chars": 1913
+        },
+        "toolChannel": {
+          "proxyTokens": 2554,
+          "bytes": 8607,
+          "chars": 8607
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-101"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": {
+        "coldExecute": false,
+        "executeWallMs": 309,
+        "innerMs": 3,
+        "overheadMs": 306
+      },
+      "memory": {
+        "gatewayRssBytes": 108675072
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "57bc4da326b73a29"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "native-TASK-101-r2",
+      "client": "model-free",
+      "arm": "native",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-101",
+      "repIndex": 2,
+      "warmup": false,
+      "counted": true,
+      "startedAt": "2026-12-13T23:56:30.981Z",
+      "models": [],
+      "wallMs": 6,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 0,
+        "toolTurns": 3,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 0,
+        "toolsListInPrompt": true
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "docs.read_doc": 1,
+          "graph.get_impact": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 595,
+          "bytes": 2178,
+          "chars": 2178
+        },
+        "intermediate": {
+          "proxyTokens": 858,
+          "bytes": 3555,
+          "chars": 3555
+        },
+        "finalAnswer": {
+          "proxyTokens": 429,
+          "bytes": 1913,
+          "chars": 1913
+        },
+        "toolChannel": {
+          "proxyTokens": 1453,
+          "bytes": 5733,
+          "chars": 5733
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-101"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": null,
+      "memory": {
+        "gatewayRssBytes": 108675072
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "57bc4da326b73a29",
+      "codemodeToolsListCount": 3,
+      "goldenSanity": true,
+      "primaryDocSanity": "DOC-N1",
+      "primaryComponentSanity": "COMP-NORTH"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "codemode-model-free-TASK-101-r3",
+      "client": "model-free",
+      "arm": "codemode-model-free",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-101",
+      "repIndex": 3,
+      "warmup": false,
+      "counted": true,
+      "startedAt": "2026-12-13T23:56:31.326Z",
+      "models": [],
+      "wallMs": 340,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 2,
+        "toolTurns": 1,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 1
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "docs.read_doc": 1,
+          "graph.get_impact": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 1417,
+          "bytes": 4539,
+          "chars": 4539
+        },
+        "intermediate": {
+          "proxyTokens": 1137,
+          "bytes": 4068,
+          "chars": 4068
+        },
+        "intermediateBreakdown": {
+          "result": {
+            "proxyTokens": 429,
+            "bytes": 1913,
+            "chars": 1913
+          },
+          "trace": {
+            "proxyTokens": 611,
+            "bytes": 1720,
+            "chars": 1720
+          },
+          "warnings": {
+            "proxyTokens": 1,
+            "bytes": 2,
+            "chars": 2
+          },
+          "envelopeOverheadApprox": {
+            "proxyTokens": 97,
+            "bytes": 435,
+            "chars": 435
+          }
+        },
+        "finalAnswer": {
+          "proxyTokens": 429,
+          "bytes": 1913,
+          "chars": 1913
+        },
+        "toolChannel": {
+          "proxyTokens": 2554,
+          "bytes": 8607,
+          "chars": 8607
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-101"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": {
+        "coldExecute": false,
+        "executeWallMs": 333,
+        "innerMs": 4,
+        "overheadMs": 329
+      },
+      "memory": {
+        "gatewayRssBytes": 110018560
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "57bc4da326b73a29"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "native-TASK-101-r3",
+      "client": "model-free",
+      "arm": "native",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-101",
+      "repIndex": 3,
+      "warmup": false,
+      "counted": true,
+      "startedAt": "2026-12-13T23:56:31.337Z",
+      "models": [],
+      "wallMs": 7,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 0,
+        "toolTurns": 3,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 0,
+        "toolsListInPrompt": true
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "docs.read_doc": 1,
+          "graph.get_impact": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 595,
+          "bytes": 2178,
+          "chars": 2178
+        },
+        "intermediate": {
+          "proxyTokens": 858,
+          "bytes": 3555,
+          "chars": 3555
+        },
+        "finalAnswer": {
+          "proxyTokens": 429,
+          "bytes": 1913,
+          "chars": 1913
+        },
+        "toolChannel": {
+          "proxyTokens": 1453,
+          "bytes": 5733,
+          "chars": 5733
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-101"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": null,
+      "memory": {
+        "gatewayRssBytes": 111050752
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "57bc4da326b73a29",
+      "codemodeToolsListCount": 3,
+      "goldenSanity": true,
+      "primaryDocSanity": "DOC-N1",
+      "primaryComponentSanity": "COMP-NORTH"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "codemode-model-free-TASK-101-r4",
+      "client": "model-free",
+      "arm": "codemode-model-free",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-101",
+      "repIndex": 4,
+      "warmup": false,
+      "counted": true,
+      "startedAt": "2026-12-13T23:56:31.642Z",
+      "models": [],
+      "wallMs": 300,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 2,
+        "toolTurns": 1,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 1
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "docs.read_doc": 1,
+          "graph.get_impact": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 1417,
+          "bytes": 4539,
+          "chars": 4539
+        },
+        "intermediate": {
+          "proxyTokens": 1135,
+          "bytes": 4068,
+          "chars": 4068
+        },
+        "intermediateBreakdown": {
+          "result": {
+            "proxyTokens": 429,
+            "bytes": 1913,
+            "chars": 1913
+          },
+          "trace": {
+            "proxyTokens": 609,
+            "bytes": 1720,
+            "chars": 1720
+          },
+          "warnings": {
+            "proxyTokens": 1,
+            "bytes": 2,
+            "chars": 2
+          },
+          "envelopeOverheadApprox": {
+            "proxyTokens": 97,
+            "bytes": 435,
+            "chars": 435
+          }
+        },
+        "finalAnswer": {
+          "proxyTokens": 429,
+          "bytes": 1913,
+          "chars": 1913
+        },
+        "toolChannel": {
+          "proxyTokens": 2552,
+          "bytes": 8607,
+          "chars": 8607
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-101"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": {
+        "coldExecute": false,
+        "executeWallMs": 292,
+        "innerMs": 5,
+        "overheadMs": 287
+      },
+      "memory": {
+        "gatewayRssBytes": 101154816
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "57bc4da326b73a29"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "native-TASK-101-r4",
+      "client": "model-free",
+      "arm": "native",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-101",
+      "repIndex": 4,
+      "warmup": false,
+      "counted": true,
+      "startedAt": "2026-12-13T23:56:31.653Z",
+      "models": [],
+      "wallMs": 7,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 0,
+        "toolTurns": 3,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 0,
+        "toolsListInPrompt": true
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "docs.read_doc": 1,
+          "graph.get_impact": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 595,
+          "bytes": 2178,
+          "chars": 2178
+        },
+        "intermediate": {
+          "proxyTokens": 858,
+          "bytes": 3555,
+          "chars": 3555
+        },
+        "finalAnswer": {
+          "proxyTokens": 429,
+          "bytes": 1913,
+          "chars": 1913
+        },
+        "toolChannel": {
+          "proxyTokens": 1453,
+          "bytes": 5733,
+          "chars": 5733
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-101"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": null,
+      "memory": {
+        "gatewayRssBytes": 103219200
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "57bc4da326b73a29",
+      "codemodeToolsListCount": 3,
+      "goldenSanity": true,
+      "primaryDocSanity": "DOC-N1",
+      "primaryComponentSanity": "COMP-NORTH"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "codemode-model-free-TASK-101-r5",
+      "client": "model-free",
+      "arm": "codemode-model-free",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-101",
+      "repIndex": 5,
+      "warmup": false,
+      "counted": true,
+      "startedAt": "2026-12-13T23:56:31.982Z",
+      "models": [],
+      "wallMs": 322,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 2,
+        "toolTurns": 1,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 1
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "graph.get_impact": 1,
+          "docs.read_doc": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 1417,
+          "bytes": 4539,
+          "chars": 4539
+        },
+        "intermediate": {
+          "proxyTokens": 1138,
+          "bytes": 4068,
+          "chars": 4068
+        },
+        "intermediateBreakdown": {
+          "result": {
+            "proxyTokens": 429,
+            "bytes": 1913,
+            "chars": 1913
+          },
+          "trace": {
+            "proxyTokens": 612,
+            "bytes": 1720,
+            "chars": 1720
+          },
+          "warnings": {
+            "proxyTokens": 1,
+            "bytes": 2,
+            "chars": 2
+          },
+          "envelopeOverheadApprox": {
+            "proxyTokens": 97,
+            "bytes": 435,
+            "chars": 435
+          }
+        },
+        "finalAnswer": {
+          "proxyTokens": 429,
+          "bytes": 1913,
+          "chars": 1913
+        },
+        "toolChannel": {
+          "proxyTokens": 2555,
+          "bytes": 8607,
+          "chars": 8607
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-101"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": {
+        "coldExecute": false,
+        "executeWallMs": 315,
+        "innerMs": 4,
+        "overheadMs": 311
+      },
+      "memory": {
+        "gatewayRssBytes": 103071744
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "57bc4da326b73a29"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "native-TASK-101-r5",
+      "client": "model-free",
+      "arm": "native",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-101",
+      "repIndex": 5,
+      "warmup": false,
+      "counted": true,
+      "startedAt": "2026-12-13T23:56:31.994Z",
+      "models": [],
+      "wallMs": 6,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 0,
+        "toolTurns": 3,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 0,
+        "toolsListInPrompt": true
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "docs.read_doc": 1,
+          "graph.get_impact": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 595,
+          "bytes": 2178,
+          "chars": 2178
+        },
+        "intermediate": {
+          "proxyTokens": 858,
+          "bytes": 3555,
+          "chars": 3555
+        },
+        "finalAnswer": {
+          "proxyTokens": 429,
+          "bytes": 1913,
+          "chars": 1913
+        },
+        "toolChannel": {
+          "proxyTokens": 1453,
+          "bytes": 5733,
+          "chars": 5733
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-101"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": null,
+      "memory": {
+        "gatewayRssBytes": 103071744
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "57bc4da326b73a29",
+      "codemodeToolsListCount": 3,
+      "goldenSanity": true,
+      "primaryDocSanity": "DOC-N1",
+      "primaryComponentSanity": "COMP-NORTH"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "codemode-model-free-TASK-101-r6",
+      "client": "model-free",
+      "arm": "codemode-model-free",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-101",
+      "repIndex": 6,
+      "warmup": false,
+      "counted": true,
+      "startedAt": "2026-12-13T23:56:32.279Z",
+      "models": [],
+      "wallMs": 279,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 2,
+        "toolTurns": 1,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 1
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "graph.get_impact": 1,
+          "docs.read_doc": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 1417,
+          "bytes": 4539,
+          "chars": 4539
+        },
+        "intermediate": {
+          "proxyTokens": 1136,
+          "bytes": 4068,
+          "chars": 4068
+        },
+        "intermediateBreakdown": {
+          "result": {
+            "proxyTokens": 429,
+            "bytes": 1913,
+            "chars": 1913
+          },
+          "trace": {
+            "proxyTokens": 610,
+            "bytes": 1720,
+            "chars": 1720
+          },
+          "warnings": {
+            "proxyTokens": 1,
+            "bytes": 2,
+            "chars": 2
+          },
+          "envelopeOverheadApprox": {
+            "proxyTokens": 97,
+            "bytes": 435,
+            "chars": 435
+          }
+        },
+        "finalAnswer": {
+          "proxyTokens": 429,
+          "bytes": 1913,
+          "chars": 1913
+        },
+        "toolChannel": {
+          "proxyTokens": 2553,
+          "bytes": 8607,
+          "chars": 8607
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-101"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": {
+        "coldExecute": false,
+        "executeWallMs": 270,
+        "innerMs": 3,
+        "overheadMs": 267
+      },
+      "memory": {
+        "gatewayRssBytes": 102973440
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "57bc4da326b73a29"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "native-TASK-101-r6",
+      "client": "model-free",
+      "arm": "native",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-101",
+      "repIndex": 6,
+      "warmup": false,
+      "counted": true,
+      "startedAt": "2026-12-13T23:56:32.289Z",
+      "models": [],
+      "wallMs": 6,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 0,
+        "toolTurns": 3,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 0,
+        "toolsListInPrompt": true
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "docs.read_doc": 1,
+          "graph.get_impact": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 595,
+          "bytes": 2178,
+          "chars": 2178
+        },
+        "intermediate": {
+          "proxyTokens": 858,
+          "bytes": 3555,
+          "chars": 3555
+        },
+        "finalAnswer": {
+          "proxyTokens": 429,
+          "bytes": 1913,
+          "chars": 1913
+        },
+        "toolChannel": {
+          "proxyTokens": 1453,
+          "bytes": 5733,
+          "chars": 5733
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-101"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": null,
+      "memory": {
+        "gatewayRssBytes": 103022592
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "57bc4da326b73a29",
+      "codemodeToolsListCount": 3,
+      "goldenSanity": true,
+      "primaryDocSanity": "DOC-N1",
+      "primaryComponentSanity": "COMP-NORTH"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "codemode-model-free-TASK-101-r7",
+      "client": "model-free",
+      "arm": "codemode-model-free",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-101",
+      "repIndex": 7,
+      "warmup": false,
+      "counted": true,
+      "startedAt": "2026-12-13T23:56:32.583Z",
+      "models": [],
+      "wallMs": 288,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 2,
+        "toolTurns": 1,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 1
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "docs.read_doc": 1,
+          "graph.get_impact": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 1417,
+          "bytes": 4539,
+          "chars": 4539
+        },
+        "intermediate": {
+          "proxyTokens": 1132,
+          "bytes": 4068,
+          "chars": 4068
+        },
+        "intermediateBreakdown": {
+          "result": {
+            "proxyTokens": 429,
+            "bytes": 1913,
+            "chars": 1913
+          },
+          "trace": {
+            "proxyTokens": 606,
+            "bytes": 1720,
+            "chars": 1720
+          },
+          "warnings": {
+            "proxyTokens": 1,
+            "bytes": 2,
+            "chars": 2
+          },
+          "envelopeOverheadApprox": {
+            "proxyTokens": 97,
+            "bytes": 435,
+            "chars": 435
+          }
+        },
+        "finalAnswer": {
+          "proxyTokens": 429,
+          "bytes": 1913,
+          "chars": 1913
+        },
+        "toolChannel": {
+          "proxyTokens": 2549,
+          "bytes": 8607,
+          "chars": 8607
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-101"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": {
+        "coldExecute": false,
+        "executeWallMs": 282,
+        "innerMs": 4,
+        "overheadMs": 278
+      },
+      "memory": {
+        "gatewayRssBytes": 104464384
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "57bc4da326b73a29"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "native-TASK-101-r7",
+      "client": "model-free",
+      "arm": "native",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-101",
+      "repIndex": 7,
+      "warmup": false,
+      "counted": true,
+      "startedAt": "2026-12-13T23:56:32.594Z",
+      "models": [],
+      "wallMs": 6,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 0,
+        "toolTurns": 3,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 0,
+        "toolsListInPrompt": true
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "docs.read_doc": 1,
+          "graph.get_impact": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 595,
+          "bytes": 2178,
+          "chars": 2178
+        },
+        "intermediate": {
+          "proxyTokens": 858,
+          "bytes": 3555,
+          "chars": 3555
+        },
+        "finalAnswer": {
+          "proxyTokens": 429,
+          "bytes": 1913,
+          "chars": 1913
+        },
+        "toolChannel": {
+          "proxyTokens": 1453,
+          "bytes": 5733,
+          "chars": 5733
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-101"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": null,
+      "memory": {
+        "gatewayRssBytes": 104480768
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "57bc4da326b73a29",
+      "codemodeToolsListCount": 3,
+      "goldenSanity": true,
+      "primaryDocSanity": "DOC-N1",
+      "primaryComponentSanity": "COMP-NORTH"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "codemode-model-free-TASK-101-r8",
+      "client": "model-free",
+      "arm": "codemode-model-free",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-101",
+      "repIndex": 8,
+      "warmup": false,
+      "counted": true,
+      "startedAt": "2026-12-13T23:56:32.909Z",
+      "models": [],
+      "wallMs": 309,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 2,
+        "toolTurns": 1,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 1
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "docs.read_doc": 1,
+          "graph.get_impact": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 1417,
+          "bytes": 4539,
+          "chars": 4539
+        },
+        "intermediate": {
+          "proxyTokens": 1136,
+          "bytes": 4068,
+          "chars": 4068
+        },
+        "intermediateBreakdown": {
+          "result": {
+            "proxyTokens": 429,
+            "bytes": 1913,
+            "chars": 1913
+          },
+          "trace": {
+            "proxyTokens": 610,
+            "bytes": 1720,
+            "chars": 1720
+          },
+          "warnings": {
+            "proxyTokens": 1,
+            "bytes": 2,
+            "chars": 2
+          },
+          "envelopeOverheadApprox": {
+            "proxyTokens": 97,
+            "bytes": 435,
+            "chars": 435
+          }
+        },
+        "finalAnswer": {
+          "proxyTokens": 429,
+          "bytes": 1913,
+          "chars": 1913
+        },
+        "toolChannel": {
+          "proxyTokens": 2553,
+          "bytes": 8607,
+          "chars": 8607
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-101"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": {
+        "coldExecute": false,
+        "executeWallMs": 302,
+        "innerMs": 5,
+        "overheadMs": 297
+      },
+      "memory": {
+        "gatewayRssBytes": 104480768
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "57bc4da326b73a29"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "native-TASK-101-r8",
+      "client": "model-free",
+      "arm": "native",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-101",
+      "repIndex": 8,
+      "warmup": false,
+      "counted": true,
+      "startedAt": "2026-12-13T23:56:32.923Z",
+      "models": [],
+      "wallMs": 6,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 0,
+        "toolTurns": 3,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 0,
+        "toolsListInPrompt": true
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "docs.read_doc": 1,
+          "graph.get_impact": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 595,
+          "bytes": 2178,
+          "chars": 2178
+        },
+        "intermediate": {
+          "proxyTokens": 858,
+          "bytes": 3555,
+          "chars": 3555
+        },
+        "finalAnswer": {
+          "proxyTokens": 429,
+          "bytes": 1913,
+          "chars": 1913
+        },
+        "toolChannel": {
+          "proxyTokens": 1453,
+          "bytes": 5733,
+          "chars": 5733
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-101"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": null,
+      "memory": {
+        "gatewayRssBytes": 105742336
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "57bc4da326b73a29",
+      "codemodeToolsListCount": 3,
+      "goldenSanity": true,
+      "primaryDocSanity": "DOC-N1",
+      "primaryComponentSanity": "COMP-NORTH"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "codemode-model-free-TASK-101-r9",
+      "client": "model-free",
+      "arm": "codemode-model-free",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-101",
+      "repIndex": 9,
+      "warmup": false,
+      "counted": true,
+      "startedAt": "2026-12-13T23:56:33.217Z",
+      "models": [],
+      "wallMs": 289,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 2,
+        "toolTurns": 1,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 1
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "graph.find_components": 1,
+          "docs.search_docs": 1,
+          "docs.read_doc": 1,
+          "graph.get_impact": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 1417,
+          "bytes": 4539,
+          "chars": 4539
+        },
+        "intermediate": {
+          "proxyTokens": 1133,
+          "bytes": 4068,
+          "chars": 4068
+        },
+        "intermediateBreakdown": {
+          "result": {
+            "proxyTokens": 429,
+            "bytes": 1913,
+            "chars": 1913
+          },
+          "trace": {
+            "proxyTokens": 607,
+            "bytes": 1720,
+            "chars": 1720
+          },
+          "warnings": {
+            "proxyTokens": 1,
+            "bytes": 2,
+            "chars": 2
+          },
+          "envelopeOverheadApprox": {
+            "proxyTokens": 97,
+            "bytes": 435,
+            "chars": 435
+          }
+        },
+        "finalAnswer": {
+          "proxyTokens": 429,
+          "bytes": 1913,
+          "chars": 1913
+        },
+        "toolChannel": {
+          "proxyTokens": 2550,
+          "bytes": 8607,
+          "chars": 8607
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-101"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": {
+        "coldExecute": false,
+        "executeWallMs": 282,
+        "innerMs": 7,
+        "overheadMs": 275
+      },
+      "memory": {
+        "gatewayRssBytes": 105840640
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "57bc4da326b73a29"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "native-TASK-101-r9",
+      "client": "model-free",
+      "arm": "native",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-101",
+      "repIndex": 9,
+      "warmup": false,
+      "counted": true,
+      "startedAt": "2026-12-13T23:56:33.229Z",
+      "models": [],
+      "wallMs": 5,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 0,
+        "toolTurns": 3,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 0,
+        "toolsListInPrompt": true
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "docs.read_doc": 1,
+          "graph.get_impact": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 595,
+          "bytes": 2178,
+          "chars": 2178
+        },
+        "intermediate": {
+          "proxyTokens": 858,
+          "bytes": 3555,
+          "chars": 3555
+        },
+        "finalAnswer": {
+          "proxyTokens": 429,
+          "bytes": 1913,
+          "chars": 1913
+        },
+        "toolChannel": {
+          "proxyTokens": 1453,
+          "bytes": 5733,
+          "chars": 5733
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-101"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": null,
+      "memory": {
+        "gatewayRssBytes": 105857024
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "57bc4da326b73a29",
+      "codemodeToolsListCount": 3,
+      "goldenSanity": true,
+      "primaryDocSanity": "DOC-N1",
+      "primaryComponentSanity": "COMP-NORTH"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "codemode-model-free-TASK-102-r0-warmup",
+      "client": "model-free",
+      "arm": "codemode-model-free",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-102",
+      "repIndex": 0,
+      "warmup": true,
+      "counted": false,
+      "startedAt": "2026-12-13T23:56:33.535Z",
+      "models": [],
+      "wallMs": 301,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 2,
+        "toolTurns": 1,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 1
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "docs.read_doc": 1,
+          "graph.get_impact": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 1417,
+          "bytes": 4539,
+          "chars": 4539
+        },
+        "intermediate": {
+          "proxyTokens": 1127,
+          "bytes": 4077,
+          "chars": 4077
+        },
+        "intermediateBreakdown": {
+          "result": {
+            "proxyTokens": 422,
+            "bytes": 1922,
+            "chars": 1922
+          },
+          "trace": {
+            "proxyTokens": 608,
+            "bytes": 1720,
+            "chars": 1720
+          },
+          "warnings": {
+            "proxyTokens": 1,
+            "bytes": 2,
+            "chars": 2
+          },
+          "envelopeOverheadApprox": {
+            "proxyTokens": 97,
+            "bytes": 435,
+            "chars": 435
+          }
+        },
+        "finalAnswer": {
+          "proxyTokens": 422,
+          "bytes": 1922,
+          "chars": 1922
+        },
+        "toolChannel": {
+          "proxyTokens": 2544,
+          "bytes": 8616,
+          "chars": 8616
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-102"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": {
+        "coldExecute": false,
+        "executeWallMs": 294,
+        "innerMs": 4,
+        "overheadMs": 290
+      },
+      "memory": {
+        "gatewayRssBytes": 106168320
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "def034c6e5cf3c23"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "native-TASK-102-r0-warmup",
+      "client": "model-free",
+      "arm": "native",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-102",
+      "repIndex": 0,
+      "warmup": true,
+      "counted": false,
+      "startedAt": "2026-12-13T23:56:33.547Z",
+      "models": [],
+      "wallMs": 5,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 0,
+        "toolTurns": 3,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 0,
+        "toolsListInPrompt": true
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "docs.read_doc": 1,
+          "graph.get_impact": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 595,
+          "bytes": 2178,
+          "chars": 2178
+        },
+        "intermediate": {
+          "proxyTokens": 841,
+          "bytes": 3558,
+          "chars": 3558
+        },
+        "finalAnswer": {
+          "proxyTokens": 422,
+          "bytes": 1922,
+          "chars": 1922
+        },
+        "toolChannel": {
+          "proxyTokens": 1436,
+          "bytes": 5736,
+          "chars": 5736
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-102"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": null,
+      "memory": {
+        "gatewayRssBytes": 106168320
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "def034c6e5cf3c23",
+      "codemodeToolsListCount": 3,
+      "goldenSanity": true,
+      "primaryDocSanity": "DOC-B1",
+      "primaryComponentSanity": "COMP-BILL"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "codemode-model-free-TASK-102-r1-warmup",
+      "client": "model-free",
+      "arm": "codemode-model-free",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-102",
+      "repIndex": 1,
+      "warmup": true,
+      "counted": false,
+      "startedAt": "2026-12-13T23:56:33.874Z",
+      "models": [],
+      "wallMs": 322,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 2,
+        "toolTurns": 1,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 1
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "docs.read_doc": 1,
+          "graph.get_impact": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 1417,
+          "bytes": 4539,
+          "chars": 4539
+        },
+        "intermediate": {
+          "proxyTokens": 1131,
+          "bytes": 4077,
+          "chars": 4077
+        },
+        "intermediateBreakdown": {
+          "result": {
+            "proxyTokens": 422,
+            "bytes": 1922,
+            "chars": 1922
+          },
+          "trace": {
+            "proxyTokens": 612,
+            "bytes": 1720,
+            "chars": 1720
+          },
+          "warnings": {
+            "proxyTokens": 1,
+            "bytes": 2,
+            "chars": 2
+          },
+          "envelopeOverheadApprox": {
+            "proxyTokens": 97,
+            "bytes": 435,
+            "chars": 435
+          }
+        },
+        "finalAnswer": {
+          "proxyTokens": 422,
+          "bytes": 1922,
+          "chars": 1922
+        },
+        "toolChannel": {
+          "proxyTokens": 2548,
+          "bytes": 8616,
+          "chars": 8616
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-102"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": {
+        "coldExecute": false,
+        "executeWallMs": 314,
+        "innerMs": 5,
+        "overheadMs": 309
+      },
+      "memory": {
+        "gatewayRssBytes": 105791488
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "def034c6e5cf3c23"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "native-TASK-102-r1-warmup",
+      "client": "model-free",
+      "arm": "native",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-102",
+      "repIndex": 1,
+      "warmup": true,
+      "counted": false,
+      "startedAt": "2026-12-13T23:56:33.884Z",
+      "models": [],
+      "wallMs": 5,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 0,
+        "toolTurns": 3,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 0,
+        "toolsListInPrompt": true
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "docs.read_doc": 1,
+          "graph.get_impact": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 595,
+          "bytes": 2178,
+          "chars": 2178
+        },
+        "intermediate": {
+          "proxyTokens": 841,
+          "bytes": 3558,
+          "chars": 3558
+        },
+        "finalAnswer": {
+          "proxyTokens": 422,
+          "bytes": 1922,
+          "chars": 1922
+        },
+        "toolChannel": {
+          "proxyTokens": 1436,
+          "bytes": 5736,
+          "chars": 5736
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-102"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": null,
+      "memory": {
+        "gatewayRssBytes": 105791488
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "def034c6e5cf3c23",
+      "codemodeToolsListCount": 3,
+      "goldenSanity": true,
+      "primaryDocSanity": "DOC-B1",
+      "primaryComponentSanity": "COMP-BILL"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "codemode-model-free-TASK-102-r0",
+      "client": "model-free",
+      "arm": "codemode-model-free",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-102",
+      "repIndex": 0,
+      "warmup": false,
+      "counted": true,
+      "startedAt": "2026-12-13T23:56:34.192Z",
+      "models": [],
+      "wallMs": 303,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 2,
+        "toolTurns": 1,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 1
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "docs.read_doc": 1,
+          "graph.get_impact": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 1417,
+          "bytes": 4539,
+          "chars": 4539
+        },
+        "intermediate": {
+          "proxyTokens": 1130,
+          "bytes": 4077,
+          "chars": 4077
+        },
+        "intermediateBreakdown": {
+          "result": {
+            "proxyTokens": 422,
+            "bytes": 1922,
+            "chars": 1922
+          },
+          "trace": {
+            "proxyTokens": 611,
+            "bytes": 1720,
+            "chars": 1720
+          },
+          "warnings": {
+            "proxyTokens": 1,
+            "bytes": 2,
+            "chars": 2
+          },
+          "envelopeOverheadApprox": {
+            "proxyTokens": 97,
+            "bytes": 435,
+            "chars": 435
+          }
+        },
+        "finalAnswer": {
+          "proxyTokens": 422,
+          "bytes": 1922,
+          "chars": 1922
+        },
+        "toolChannel": {
+          "proxyTokens": 2547,
+          "bytes": 8616,
+          "chars": 8616
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-102"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": {
+        "coldExecute": false,
+        "executeWallMs": 296,
+        "innerMs": 3,
+        "overheadMs": 293
+      },
+      "memory": {
+        "gatewayRssBytes": 105840640
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "def034c6e5cf3c23"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "native-TASK-102-r0",
+      "client": "model-free",
+      "arm": "native",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-102",
+      "repIndex": 0,
+      "warmup": false,
+      "counted": true,
+      "startedAt": "2026-12-13T23:56:34.204Z",
+      "models": [],
+      "wallMs": 6,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 0,
+        "toolTurns": 3,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 0,
+        "toolsListInPrompt": true
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "docs.read_doc": 1,
+          "graph.get_impact": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 595,
+          "bytes": 2178,
+          "chars": 2178
+        },
+        "intermediate": {
+          "proxyTokens": 841,
+          "bytes": 3558,
+          "chars": 3558
+        },
+        "finalAnswer": {
+          "proxyTokens": 422,
+          "bytes": 1922,
+          "chars": 1922
+        },
+        "toolChannel": {
+          "proxyTokens": 1436,
+          "bytes": 5736,
+          "chars": 5736
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-102"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": null,
+      "memory": {
+        "gatewayRssBytes": 106921984
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "def034c6e5cf3c23",
+      "codemodeToolsListCount": 3,
+      "goldenSanity": true,
+      "primaryDocSanity": "DOC-B1",
+      "primaryComponentSanity": "COMP-BILL"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "codemode-model-free-TASK-102-r1",
+      "client": "model-free",
+      "arm": "codemode-model-free",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-102",
+      "repIndex": 1,
+      "warmup": false,
+      "counted": true,
+      "startedAt": "2026-12-13T23:56:34.504Z",
+      "models": [],
+      "wallMs": 292,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 2,
+        "toolTurns": 1,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 1
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "docs.read_doc": 1,
+          "graph.get_impact": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 1417,
+          "bytes": 4539,
+          "chars": 4539
+        },
+        "intermediate": {
+          "proxyTokens": 1130,
+          "bytes": 4077,
+          "chars": 4077
+        },
+        "intermediateBreakdown": {
+          "result": {
+            "proxyTokens": 422,
+            "bytes": 1922,
+            "chars": 1922
+          },
+          "trace": {
+            "proxyTokens": 611,
+            "bytes": 1720,
+            "chars": 1720
+          },
+          "warnings": {
+            "proxyTokens": 1,
+            "bytes": 2,
+            "chars": 2
+          },
+          "envelopeOverheadApprox": {
+            "proxyTokens": 97,
+            "bytes": 435,
+            "chars": 435
+          }
+        },
+        "finalAnswer": {
+          "proxyTokens": 422,
+          "bytes": 1922,
+          "chars": 1922
+        },
+        "toolChannel": {
+          "proxyTokens": 2547,
+          "bytes": 8616,
+          "chars": 8616
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-102"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": {
+        "coldExecute": false,
+        "executeWallMs": 286,
+        "innerMs": 4,
+        "overheadMs": 282
+      },
+      "memory": {
+        "gatewayRssBytes": 107020288
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "def034c6e5cf3c23"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "native-TASK-102-r1",
+      "client": "model-free",
+      "arm": "native",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-102",
+      "repIndex": 1,
+      "warmup": false,
+      "counted": true,
+      "startedAt": "2026-12-13T23:56:34.517Z",
+      "models": [],
+      "wallMs": 5,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 0,
+        "toolTurns": 3,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 0,
+        "toolsListInPrompt": true
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "docs.read_doc": 1,
+          "graph.get_impact": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 595,
+          "bytes": 2178,
+          "chars": 2178
+        },
+        "intermediate": {
+          "proxyTokens": 841,
+          "bytes": 3558,
+          "chars": 3558
+        },
+        "finalAnswer": {
+          "proxyTokens": 422,
+          "bytes": 1922,
+          "chars": 1922
+        },
+        "toolChannel": {
+          "proxyTokens": 1436,
+          "bytes": 5736,
+          "chars": 5736
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-102"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": null,
+      "memory": {
+        "gatewayRssBytes": 107020288
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "def034c6e5cf3c23",
+      "codemodeToolsListCount": 3,
+      "goldenSanity": true,
+      "primaryDocSanity": "DOC-B1",
+      "primaryComponentSanity": "COMP-BILL"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "codemode-model-free-TASK-102-r2",
+      "client": "model-free",
+      "arm": "codemode-model-free",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-102",
+      "repIndex": 2,
+      "warmup": false,
+      "counted": true,
+      "startedAt": "2026-12-13T23:56:34.834Z",
+      "models": [],
+      "wallMs": 312,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 2,
+        "toolTurns": 1,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 1
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "docs.read_doc": 1,
+          "graph.get_impact": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 1417,
+          "bytes": 4539,
+          "chars": 4539
+        },
+        "intermediate": {
+          "proxyTokens": 1128,
+          "bytes": 4077,
+          "chars": 4077
+        },
+        "intermediateBreakdown": {
+          "result": {
+            "proxyTokens": 422,
+            "bytes": 1922,
+            "chars": 1922
+          },
+          "trace": {
+            "proxyTokens": 609,
+            "bytes": 1720,
+            "chars": 1720
+          },
+          "warnings": {
+            "proxyTokens": 1,
+            "bytes": 2,
+            "chars": 2
+          },
+          "envelopeOverheadApprox": {
+            "proxyTokens": 97,
+            "bytes": 435,
+            "chars": 435
+          }
+        },
+        "finalAnswer": {
+          "proxyTokens": 422,
+          "bytes": 1922,
+          "chars": 1922
+        },
+        "toolChannel": {
+          "proxyTokens": 2545,
+          "bytes": 8616,
+          "chars": 8616
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-102"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": {
+        "coldExecute": false,
+        "executeWallMs": 306,
+        "innerMs": 6,
+        "overheadMs": 300
+      },
+      "memory": {
+        "gatewayRssBytes": 107069440
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "def034c6e5cf3c23"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "native-TASK-102-r2",
+      "client": "model-free",
+      "arm": "native",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-102",
+      "repIndex": 2,
+      "warmup": false,
+      "counted": true,
+      "startedAt": "2026-12-13T23:56:34.845Z",
+      "models": [],
+      "wallMs": 6,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 0,
+        "toolTurns": 3,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 0,
+        "toolsListInPrompt": true
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "docs.read_doc": 1,
+          "graph.get_impact": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 595,
+          "bytes": 2178,
+          "chars": 2178
+        },
+        "intermediate": {
+          "proxyTokens": 841,
+          "bytes": 3558,
+          "chars": 3558
+        },
+        "finalAnswer": {
+          "proxyTokens": 422,
+          "bytes": 1922,
+          "chars": 1922
+        },
+        "toolChannel": {
+          "proxyTokens": 1436,
+          "bytes": 5736,
+          "chars": 5736
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-102"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": null,
+      "memory": {
+        "gatewayRssBytes": 107069440
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "def034c6e5cf3c23",
+      "codemodeToolsListCount": 3,
+      "goldenSanity": true,
+      "primaryDocSanity": "DOC-B1",
+      "primaryComponentSanity": "COMP-BILL"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "codemode-model-free-TASK-102-r3",
+      "client": "model-free",
+      "arm": "codemode-model-free",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-102",
+      "repIndex": 3,
+      "warmup": false,
+      "counted": true,
+      "startedAt": "2026-12-13T23:56:35.143Z",
+      "models": [],
+      "wallMs": 292,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 2,
+        "toolTurns": 1,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 1
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "docs.read_doc": 1,
+          "graph.get_impact": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 1417,
+          "bytes": 4539,
+          "chars": 4539
+        },
+        "intermediate": {
+          "proxyTokens": 1130,
+          "bytes": 4077,
+          "chars": 4077
+        },
+        "intermediateBreakdown": {
+          "result": {
+            "proxyTokens": 422,
+            "bytes": 1922,
+            "chars": 1922
+          },
+          "trace": {
+            "proxyTokens": 611,
+            "bytes": 1720,
+            "chars": 1720
+          },
+          "warnings": {
+            "proxyTokens": 1,
+            "bytes": 2,
+            "chars": 2
+          },
+          "envelopeOverheadApprox": {
+            "proxyTokens": 97,
+            "bytes": 435,
+            "chars": 435
+          }
+        },
+        "finalAnswer": {
+          "proxyTokens": 422,
+          "bytes": 1922,
+          "chars": 1922
+        },
+        "toolChannel": {
+          "proxyTokens": 2547,
+          "bytes": 8616,
+          "chars": 8616
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-102"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": {
+        "coldExecute": false,
+        "executeWallMs": 285,
+        "innerMs": 3,
+        "overheadMs": 282
+      },
+      "memory": {
+        "gatewayRssBytes": 107085824
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "def034c6e5cf3c23"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "native-TASK-102-r3",
+      "client": "model-free",
+      "arm": "native",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-102",
+      "repIndex": 3,
+      "warmup": false,
+      "counted": true,
+      "startedAt": "2026-12-13T23:56:35.153Z",
+      "models": [],
+      "wallMs": 5,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 0,
+        "toolTurns": 3,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 0,
+        "toolsListInPrompt": true
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "docs.read_doc": 1,
+          "graph.get_impact": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 595,
+          "bytes": 2178,
+          "chars": 2178
+        },
+        "intermediate": {
+          "proxyTokens": 841,
+          "bytes": 3558,
+          "chars": 3558
+        },
+        "finalAnswer": {
+          "proxyTokens": 422,
+          "bytes": 1922,
+          "chars": 1922
+        },
+        "toolChannel": {
+          "proxyTokens": 1436,
+          "bytes": 5736,
+          "chars": 5736
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-102"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": null,
+      "memory": {
+        "gatewayRssBytes": 107102208
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "def034c6e5cf3c23",
+      "codemodeToolsListCount": 3,
+      "goldenSanity": true,
+      "primaryDocSanity": "DOC-B1",
+      "primaryComponentSanity": "COMP-BILL"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "codemode-model-free-TASK-102-r4",
+      "client": "model-free",
+      "arm": "codemode-model-free",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-102",
+      "repIndex": 4,
+      "warmup": false,
+      "counted": true,
+      "startedAt": "2026-12-13T23:56:35.430Z",
+      "models": [],
+      "wallMs": 273,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 2,
+        "toolTurns": 1,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 1
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "graph.get_impact": 1,
+          "docs.read_doc": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 1417,
+          "bytes": 4539,
+          "chars": 4539
+        },
+        "intermediate": {
+          "proxyTokens": 1125,
+          "bytes": 4077,
+          "chars": 4077
+        },
+        "intermediateBreakdown": {
+          "result": {
+            "proxyTokens": 422,
+            "bytes": 1922,
+            "chars": 1922
+          },
+          "trace": {
+            "proxyTokens": 606,
+            "bytes": 1720,
+            "chars": 1720
+          },
+          "warnings": {
+            "proxyTokens": 1,
+            "bytes": 2,
+            "chars": 2
+          },
+          "envelopeOverheadApprox": {
+            "proxyTokens": 97,
+            "bytes": 435,
+            "chars": 435
+          }
+        },
+        "finalAnswer": {
+          "proxyTokens": 422,
+          "bytes": 1922,
+          "chars": 1922
+        },
+        "toolChannel": {
+          "proxyTokens": 2542,
+          "bytes": 8616,
+          "chars": 8616
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-102"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": {
+        "coldExecute": false,
+        "executeWallMs": 267,
+        "innerMs": 2,
+        "overheadMs": 265
+      },
+      "memory": {
+        "gatewayRssBytes": 107134976
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "def034c6e5cf3c23"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "native-TASK-102-r4",
+      "client": "model-free",
+      "arm": "native",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-102",
+      "repIndex": 4,
+      "warmup": false,
+      "counted": true,
+      "startedAt": "2026-12-13T23:56:35.441Z",
+      "models": [],
+      "wallMs": 6,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 0,
+        "toolTurns": 3,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 0,
+        "toolsListInPrompt": true
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "docs.read_doc": 1,
+          "graph.get_impact": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 595,
+          "bytes": 2178,
+          "chars": 2178
+        },
+        "intermediate": {
+          "proxyTokens": 841,
+          "bytes": 3558,
+          "chars": 3558
+        },
+        "finalAnswer": {
+          "proxyTokens": 422,
+          "bytes": 1922,
+          "chars": 1922
+        },
+        "toolChannel": {
+          "proxyTokens": 1436,
+          "bytes": 5736,
+          "chars": 5736
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-102"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": null,
+      "memory": {
+        "gatewayRssBytes": 107134976
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "def034c6e5cf3c23",
+      "codemodeToolsListCount": 3,
+      "goldenSanity": true,
+      "primaryDocSanity": "DOC-B1",
+      "primaryComponentSanity": "COMP-BILL"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "codemode-model-free-TASK-102-r5",
+      "client": "model-free",
+      "arm": "codemode-model-free",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-102",
+      "repIndex": 5,
+      "warmup": false,
+      "counted": true,
+      "startedAt": "2026-12-13T23:56:35.875Z",
+      "models": [],
+      "wallMs": 427,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 2,
+        "toolTurns": 1,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 1
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "graph.get_impact": 1,
+          "docs.read_doc": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 1417,
+          "bytes": 4539,
+          "chars": 4539
+        },
+        "intermediate": {
+          "proxyTokens": 1129,
+          "bytes": 4077,
+          "chars": 4077
+        },
+        "intermediateBreakdown": {
+          "result": {
+            "proxyTokens": 422,
+            "bytes": 1922,
+            "chars": 1922
+          },
+          "trace": {
+            "proxyTokens": 610,
+            "bytes": 1720,
+            "chars": 1720
+          },
+          "warnings": {
+            "proxyTokens": 1,
+            "bytes": 2,
+            "chars": 2
+          },
+          "envelopeOverheadApprox": {
+            "proxyTokens": 97,
+            "bytes": 435,
+            "chars": 435
+          }
+        },
+        "finalAnswer": {
+          "proxyTokens": 422,
+          "bytes": 1922,
+          "chars": 1922
+        },
+        "toolChannel": {
+          "proxyTokens": 2546,
+          "bytes": 8616,
+          "chars": 8616
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-102"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": {
+        "coldExecute": false,
+        "executeWallMs": 421,
+        "innerMs": 4,
+        "overheadMs": 417
+      },
+      "memory": {
+        "gatewayRssBytes": 104644608
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "def034c6e5cf3c23"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "native-TASK-102-r5",
+      "client": "model-free",
+      "arm": "native",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-102",
+      "repIndex": 5,
+      "warmup": false,
+      "counted": true,
+      "startedAt": "2026-12-13T23:56:35.886Z",
+      "models": [],
+      "wallMs": 6,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 0,
+        "toolTurns": 3,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 0,
+        "toolsListInPrompt": true
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "docs.read_doc": 1,
+          "graph.get_impact": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 595,
+          "bytes": 2178,
+          "chars": 2178
+        },
+        "intermediate": {
+          "proxyTokens": 841,
+          "bytes": 3558,
+          "chars": 3558
+        },
+        "finalAnswer": {
+          "proxyTokens": 422,
+          "bytes": 1922,
+          "chars": 1922
+        },
+        "toolChannel": {
+          "proxyTokens": 1436,
+          "bytes": 5736,
+          "chars": 5736
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-102"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": null,
+      "memory": {
+        "gatewayRssBytes": 104677376
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "def034c6e5cf3c23",
+      "codemodeToolsListCount": 3,
+      "goldenSanity": true,
+      "primaryDocSanity": "DOC-B1",
+      "primaryComponentSanity": "COMP-BILL"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "codemode-model-free-TASK-102-r6",
+      "client": "model-free",
+      "arm": "codemode-model-free",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-102",
+      "repIndex": 6,
+      "warmup": false,
+      "counted": true,
+      "startedAt": "2026-12-13T23:56:36.265Z",
+      "models": [],
+      "wallMs": 372,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 2,
+        "toolTurns": 1,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 1
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "graph.find_components": 1,
+          "docs.search_docs": 1,
+          "docs.read_doc": 1,
+          "graph.get_impact": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 1417,
+          "bytes": 4539,
+          "chars": 4539
+        },
+        "intermediate": {
+          "proxyTokens": 1130,
+          "bytes": 4077,
+          "chars": 4077
+        },
+        "intermediateBreakdown": {
+          "result": {
+            "proxyTokens": 422,
+            "bytes": 1922,
+            "chars": 1922
+          },
+          "trace": {
+            "proxyTokens": 611,
+            "bytes": 1720,
+            "chars": 1720
+          },
+          "warnings": {
+            "proxyTokens": 1,
+            "bytes": 2,
+            "chars": 2
+          },
+          "envelopeOverheadApprox": {
+            "proxyTokens": 97,
+            "bytes": 435,
+            "chars": 435
+          }
+        },
+        "finalAnswer": {
+          "proxyTokens": 422,
+          "bytes": 1922,
+          "chars": 1922
+        },
+        "toolChannel": {
+          "proxyTokens": 2547,
+          "bytes": 8616,
+          "chars": 8616
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-102"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": {
+        "coldExecute": false,
+        "executeWallMs": 363,
+        "innerMs": 5,
+        "overheadMs": 358
+      },
+      "memory": {
+        "gatewayRssBytes": 102924288
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "def034c6e5cf3c23"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "native-TASK-102-r6",
+      "client": "model-free",
+      "arm": "native",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-102",
+      "repIndex": 6,
+      "warmup": false,
+      "counted": true,
+      "startedAt": "2026-12-13T23:56:36.276Z",
+      "models": [],
+      "wallMs": 7,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 0,
+        "toolTurns": 3,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 0,
+        "toolsListInPrompt": true
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "docs.read_doc": 1,
+          "graph.get_impact": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 595,
+          "bytes": 2178,
+          "chars": 2178
+        },
+        "intermediate": {
+          "proxyTokens": 841,
+          "bytes": 3558,
+          "chars": 3558
+        },
+        "finalAnswer": {
+          "proxyTokens": 422,
+          "bytes": 1922,
+          "chars": 1922
+        },
+        "toolChannel": {
+          "proxyTokens": 1436,
+          "bytes": 5736,
+          "chars": 5736
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-102"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": null,
+      "memory": {
+        "gatewayRssBytes": 102989824
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "def034c6e5cf3c23",
+      "codemodeToolsListCount": 3,
+      "goldenSanity": true,
+      "primaryDocSanity": "DOC-B1",
+      "primaryComponentSanity": "COMP-BILL"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "codemode-model-free-TASK-102-r7",
+      "client": "model-free",
+      "arm": "codemode-model-free",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-102",
+      "repIndex": 7,
+      "warmup": false,
+      "counted": true,
+      "startedAt": "2026-12-13T23:56:36.587Z",
+      "models": [],
+      "wallMs": 305,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 2,
+        "toolTurns": 1,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 1
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "graph.find_components": 1,
+          "docs.search_docs": 1,
+          "graph.get_impact": 1,
+          "docs.read_doc": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 1417,
+          "bytes": 4539,
+          "chars": 4539
+        },
+        "intermediate": {
+          "proxyTokens": 1131,
+          "bytes": 4077,
+          "chars": 4077
+        },
+        "intermediateBreakdown": {
+          "result": {
+            "proxyTokens": 422,
+            "bytes": 1922,
+            "chars": 1922
+          },
+          "trace": {
+            "proxyTokens": 612,
+            "bytes": 1720,
+            "chars": 1720
+          },
+          "warnings": {
+            "proxyTokens": 1,
+            "bytes": 2,
+            "chars": 2
+          },
+          "envelopeOverheadApprox": {
+            "proxyTokens": 97,
+            "bytes": 435,
+            "chars": 435
+          }
+        },
+        "finalAnswer": {
+          "proxyTokens": 422,
+          "bytes": 1922,
+          "chars": 1922
+        },
+        "toolChannel": {
+          "proxyTokens": 2548,
+          "bytes": 8616,
+          "chars": 8616
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-102"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": {
+        "coldExecute": false,
+        "executeWallMs": 299,
+        "innerMs": 6,
+        "overheadMs": 293
+      },
+      "memory": {
+        "gatewayRssBytes": 81985536
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "def034c6e5cf3c23"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "native-TASK-102-r7",
+      "client": "model-free",
+      "arm": "native",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-102",
+      "repIndex": 7,
+      "warmup": false,
+      "counted": true,
+      "startedAt": "2026-12-13T23:56:36.599Z",
+      "models": [],
+      "wallMs": 7,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 0,
+        "toolTurns": 3,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 0,
+        "toolsListInPrompt": true
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "docs.read_doc": 1,
+          "graph.get_impact": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 595,
+          "bytes": 2178,
+          "chars": 2178
+        },
+        "intermediate": {
+          "proxyTokens": 841,
+          "bytes": 3558,
+          "chars": 3558
+        },
+        "finalAnswer": {
+          "proxyTokens": 422,
+          "bytes": 1922,
+          "chars": 1922
+        },
+        "toolChannel": {
+          "proxyTokens": 1436,
+          "bytes": 5736,
+          "chars": 5736
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-102"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": null,
+      "memory": {
+        "gatewayRssBytes": 82935808
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "def034c6e5cf3c23",
+      "codemodeToolsListCount": 3,
+      "goldenSanity": true,
+      "primaryDocSanity": "DOC-B1",
+      "primaryComponentSanity": "COMP-BILL"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "codemode-model-free-TASK-102-r8",
+      "client": "model-free",
+      "arm": "codemode-model-free",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-102",
+      "repIndex": 8,
+      "warmup": false,
+      "counted": true,
+      "startedAt": "2026-12-13T23:56:36.902Z",
+      "models": [],
+      "wallMs": 296,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 2,
+        "toolTurns": 1,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 1
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "docs.read_doc": 1,
+          "graph.get_impact": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 1417,
+          "bytes": 4539,
+          "chars": 4539
+        },
+        "intermediate": {
+          "proxyTokens": 1131,
+          "bytes": 4077,
+          "chars": 4077
+        },
+        "intermediateBreakdown": {
+          "result": {
+            "proxyTokens": 422,
+            "bytes": 1922,
+            "chars": 1922
+          },
+          "trace": {
+            "proxyTokens": 612,
+            "bytes": 1720,
+            "chars": 1720
+          },
+          "warnings": {
+            "proxyTokens": 1,
+            "bytes": 2,
+            "chars": 2
+          },
+          "envelopeOverheadApprox": {
+            "proxyTokens": 97,
+            "bytes": 435,
+            "chars": 435
+          }
+        },
+        "finalAnswer": {
+          "proxyTokens": 422,
+          "bytes": 1922,
+          "chars": 1922
+        },
+        "toolChannel": {
+          "proxyTokens": 2548,
+          "bytes": 8616,
+          "chars": 8616
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-102"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": {
+        "coldExecute": false,
+        "executeWallMs": 290,
+        "innerMs": 3,
+        "overheadMs": 287
+      },
+      "memory": {
+        "gatewayRssBytes": 84115456
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "def034c6e5cf3c23"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "native-TASK-102-r8",
+      "client": "model-free",
+      "arm": "native",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-102",
+      "repIndex": 8,
+      "warmup": false,
+      "counted": true,
+      "startedAt": "2026-12-13T23:56:36.919Z",
+      "models": [],
+      "wallMs": 11,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 0,
+        "toolTurns": 3,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 0,
+        "toolsListInPrompt": true
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "docs.read_doc": 1,
+          "graph.get_impact": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 595,
+          "bytes": 2178,
+          "chars": 2178
+        },
+        "intermediate": {
+          "proxyTokens": 841,
+          "bytes": 3558,
+          "chars": 3558
+        },
+        "finalAnswer": {
+          "proxyTokens": 422,
+          "bytes": 1922,
+          "chars": 1922
+        },
+        "toolChannel": {
+          "proxyTokens": 1436,
+          "bytes": 5736,
+          "chars": 5736
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-102"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": null,
+      "memory": {
+        "gatewayRssBytes": 84525056
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "def034c6e5cf3c23",
+      "codemodeToolsListCount": 3,
+      "goldenSanity": true,
+      "primaryDocSanity": "DOC-B1",
+      "primaryComponentSanity": "COMP-BILL"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "codemode-model-free-TASK-102-r9",
+      "client": "model-free",
+      "arm": "codemode-model-free",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-102",
+      "repIndex": 9,
+      "warmup": false,
+      "counted": true,
+      "startedAt": "2026-12-13T23:56:37.224Z",
+      "models": [],
+      "wallMs": 299,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 2,
+        "toolTurns": 1,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 1
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "graph.get_impact": 1,
+          "docs.read_doc": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 1417,
+          "bytes": 4539,
+          "chars": 4539
+        },
+        "intermediate": {
+          "proxyTokens": 1128,
+          "bytes": 4077,
+          "chars": 4077
+        },
+        "intermediateBreakdown": {
+          "result": {
+            "proxyTokens": 422,
+            "bytes": 1922,
+            "chars": 1922
+          },
+          "trace": {
+            "proxyTokens": 609,
+            "bytes": 1720,
+            "chars": 1720
+          },
+          "warnings": {
+            "proxyTokens": 1,
+            "bytes": 2,
+            "chars": 2
+          },
+          "envelopeOverheadApprox": {
+            "proxyTokens": 97,
+            "bytes": 435,
+            "chars": 435
+          }
+        },
+        "finalAnswer": {
+          "proxyTokens": 422,
+          "bytes": 1922,
+          "chars": 1922
+        },
+        "toolChannel": {
+          "proxyTokens": 2545,
+          "bytes": 8616,
+          "chars": 8616
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-102"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": {
+        "coldExecute": false,
+        "executeWallMs": 290,
+        "innerMs": 5,
+        "overheadMs": 285
+      },
+      "memory": {
+        "gatewayRssBytes": 78757888
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "def034c6e5cf3c23"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "native-TASK-102-r9",
+      "client": "model-free",
+      "arm": "native",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-102",
+      "repIndex": 9,
+      "warmup": false,
+      "counted": true,
+      "startedAt": "2026-12-13T23:56:37.235Z",
+      "models": [],
+      "wallMs": 6,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 0,
+        "toolTurns": 3,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 0,
+        "toolsListInPrompt": true
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "docs.read_doc": 1,
+          "graph.get_impact": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 595,
+          "bytes": 2178,
+          "chars": 2178
+        },
+        "intermediate": {
+          "proxyTokens": 841,
+          "bytes": 3558,
+          "chars": 3558
+        },
+        "finalAnswer": {
+          "proxyTokens": 422,
+          "bytes": 1922,
+          "chars": 1922
+        },
+        "toolChannel": {
+          "proxyTokens": 1436,
+          "bytes": 5736,
+          "chars": 5736
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-102"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": null,
+      "memory": {
+        "gatewayRssBytes": 79544320
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "def034c6e5cf3c23",
+      "codemodeToolsListCount": 3,
+      "goldenSanity": true,
+      "primaryDocSanity": "DOC-B1",
+      "primaryComponentSanity": "COMP-BILL"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "codemode-model-free-TASK-103-r0-warmup",
+      "client": "model-free",
+      "arm": "codemode-model-free",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-103",
+      "repIndex": 0,
+      "warmup": true,
+      "counted": false,
+      "startedAt": "2026-12-13T23:56:37.552Z",
+      "models": [],
+      "wallMs": 311,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 2,
+        "toolTurns": 1,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 1
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "docs.read_doc": 1,
+          "graph.get_impact": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 1417,
+          "bytes": 4539,
+          "chars": 4539
+        },
+        "intermediate": {
+          "proxyTokens": 1125,
+          "bytes": 4079,
+          "chars": 4079
+        },
+        "intermediateBreakdown": {
+          "result": {
+            "proxyTokens": 419,
+            "bytes": 1924,
+            "chars": 1924
+          },
+          "trace": {
+            "proxyTokens": 609,
+            "bytes": 1720,
+            "chars": 1720
+          },
+          "warnings": {
+            "proxyTokens": 1,
+            "bytes": 2,
+            "chars": 2
+          },
+          "envelopeOverheadApprox": {
+            "proxyTokens": 97,
+            "bytes": 435,
+            "chars": 435
+          }
+        },
+        "finalAnswer": {
+          "proxyTokens": 419,
+          "bytes": 1924,
+          "chars": 1924
+        },
+        "toolChannel": {
+          "proxyTokens": 2542,
+          "bytes": 8618,
+          "chars": 8618
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-103"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": {
+        "coldExecute": false,
+        "executeWallMs": 305,
+        "innerMs": 2,
+        "overheadMs": 303
+      },
+      "memory": {
+        "gatewayRssBytes": 80510976
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "4b9c755acd734575"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "native-TASK-103-r0-warmup",
+      "client": "model-free",
+      "arm": "native",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-103",
+      "repIndex": 0,
+      "warmup": true,
+      "counted": false,
+      "startedAt": "2026-12-13T23:56:37.562Z",
+      "models": [],
+      "wallMs": 6,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 0,
+        "toolTurns": 3,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 0,
+        "toolsListInPrompt": true
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "docs.read_doc": 1,
+          "graph.get_impact": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 595,
+          "bytes": 2178,
+          "chars": 2178
+        },
+        "intermediate": {
+          "proxyTokens": 833,
+          "bytes": 3549,
+          "chars": 3549
+        },
+        "finalAnswer": {
+          "proxyTokens": 419,
+          "bytes": 1924,
+          "chars": 1924
+        },
+        "toolChannel": {
+          "proxyTokens": 1428,
+          "bytes": 5727,
+          "chars": 5727
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-103"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": null,
+      "memory": {
+        "gatewayRssBytes": 82001920
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "4b9c755acd734575",
+      "codemodeToolsListCount": 3,
+      "goldenSanity": true,
+      "primaryDocSanity": "DOC-S1",
+      "primaryComponentSanity": "COMP-RANK"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "codemode-model-free-TASK-103-r1-warmup",
+      "client": "model-free",
+      "arm": "codemode-model-free",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-103",
+      "repIndex": 1,
+      "warmup": true,
+      "counted": false,
+      "startedAt": "2026-12-13T23:56:37.882Z",
+      "models": [],
+      "wallMs": 315,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 2,
+        "toolTurns": 1,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 1
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "graph.find_components": 1,
+          "docs.search_docs": 1,
+          "docs.read_doc": 1,
+          "graph.get_impact": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 1417,
+          "bytes": 4539,
+          "chars": 4539
+        },
+        "intermediate": {
+          "proxyTokens": 1124,
+          "bytes": 4079,
+          "chars": 4079
+        },
+        "intermediateBreakdown": {
+          "result": {
+            "proxyTokens": 419,
+            "bytes": 1924,
+            "chars": 1924
+          },
+          "trace": {
+            "proxyTokens": 608,
+            "bytes": 1720,
+            "chars": 1720
+          },
+          "warnings": {
+            "proxyTokens": 1,
+            "bytes": 2,
+            "chars": 2
+          },
+          "envelopeOverheadApprox": {
+            "proxyTokens": 97,
+            "bytes": 435,
+            "chars": 435
+          }
+        },
+        "finalAnswer": {
+          "proxyTokens": 419,
+          "bytes": 1924,
+          "chars": 1924
+        },
+        "toolChannel": {
+          "proxyTokens": 2541,
+          "bytes": 8618,
+          "chars": 8618
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-103"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": {
+        "coldExecute": false,
+        "executeWallMs": 308,
+        "innerMs": 6,
+        "overheadMs": 302
+      },
+      "memory": {
+        "gatewayRssBytes": 82509824
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "4b9c755acd734575"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "native-TASK-103-r1-warmup",
+      "client": "model-free",
+      "arm": "native",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-103",
+      "repIndex": 1,
+      "warmup": true,
+      "counted": false,
+      "startedAt": "2026-12-13T23:56:37.894Z",
+      "models": [],
+      "wallMs": 5,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 0,
+        "toolTurns": 3,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 0,
+        "toolsListInPrompt": true
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "docs.read_doc": 1,
+          "graph.get_impact": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 595,
+          "bytes": 2178,
+          "chars": 2178
+        },
+        "intermediate": {
+          "proxyTokens": 833,
+          "bytes": 3549,
+          "chars": 3549
+        },
+        "finalAnswer": {
+          "proxyTokens": 419,
+          "bytes": 1924,
+          "chars": 1924
+        },
+        "toolChannel": {
+          "proxyTokens": 1428,
+          "bytes": 5727,
+          "chars": 5727
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-103"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": null,
+      "memory": {
+        "gatewayRssBytes": 82526208
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "4b9c755acd734575",
+      "codemodeToolsListCount": 3,
+      "goldenSanity": true,
+      "primaryDocSanity": "DOC-S1",
+      "primaryComponentSanity": "COMP-RANK"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "codemode-model-free-TASK-103-r0",
+      "client": "model-free",
+      "arm": "codemode-model-free",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-103",
+      "repIndex": 0,
+      "warmup": false,
+      "counted": true,
+      "startedAt": "2026-12-13T23:56:38.200Z",
+      "models": [],
+      "wallMs": 301,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 2,
+        "toolTurns": 1,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 1
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "docs.read_doc": 1,
+          "graph.get_impact": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 1417,
+          "bytes": 4539,
+          "chars": 4539
+        },
+        "intermediate": {
+          "proxyTokens": 1124,
+          "bytes": 4079,
+          "chars": 4079
+        },
+        "intermediateBreakdown": {
+          "result": {
+            "proxyTokens": 419,
+            "bytes": 1924,
+            "chars": 1924
+          },
+          "trace": {
+            "proxyTokens": 608,
+            "bytes": 1720,
+            "chars": 1720
+          },
+          "warnings": {
+            "proxyTokens": 1,
+            "bytes": 2,
+            "chars": 2
+          },
+          "envelopeOverheadApprox": {
+            "proxyTokens": 97,
+            "bytes": 435,
+            "chars": 435
+          }
+        },
+        "finalAnswer": {
+          "proxyTokens": 419,
+          "bytes": 1924,
+          "chars": 1924
+        },
+        "toolChannel": {
+          "proxyTokens": 2541,
+          "bytes": 8618,
+          "chars": 8618
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-103"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": {
+        "coldExecute": false,
+        "executeWallMs": 294,
+        "innerMs": 5,
+        "overheadMs": 289
+      },
+      "memory": {
+        "gatewayRssBytes": 82903040
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "4b9c755acd734575"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "native-TASK-103-r0",
+      "client": "model-free",
+      "arm": "native",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-103",
+      "repIndex": 0,
+      "warmup": false,
+      "counted": true,
+      "startedAt": "2026-12-13T23:56:38.210Z",
+      "models": [],
+      "wallMs": 5,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 0,
+        "toolTurns": 3,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 0,
+        "toolsListInPrompt": true
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "docs.read_doc": 1,
+          "graph.get_impact": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 595,
+          "bytes": 2178,
+          "chars": 2178
+        },
+        "intermediate": {
+          "proxyTokens": 833,
+          "bytes": 3549,
+          "chars": 3549
+        },
+        "finalAnswer": {
+          "proxyTokens": 419,
+          "bytes": 1924,
+          "chars": 1924
+        },
+        "toolChannel": {
+          "proxyTokens": 1428,
+          "bytes": 5727,
+          "chars": 5727
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-103"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": null,
+      "memory": {
+        "gatewayRssBytes": 82935808
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "4b9c755acd734575",
+      "codemodeToolsListCount": 3,
+      "goldenSanity": true,
+      "primaryDocSanity": "DOC-S1",
+      "primaryComponentSanity": "COMP-RANK"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "codemode-model-free-TASK-103-r1",
+      "client": "model-free",
+      "arm": "codemode-model-free",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-103",
+      "repIndex": 1,
+      "warmup": false,
+      "counted": true,
+      "startedAt": "2026-12-13T23:56:38.505Z",
+      "models": [],
+      "wallMs": 290,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 2,
+        "toolTurns": 1,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 1
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "docs.read_doc": 1,
+          "graph.get_impact": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 1417,
+          "bytes": 4539,
+          "chars": 4539
+        },
+        "intermediate": {
+          "proxyTokens": 1126,
+          "bytes": 4079,
+          "chars": 4079
+        },
+        "intermediateBreakdown": {
+          "result": {
+            "proxyTokens": 419,
+            "bytes": 1924,
+            "chars": 1924
+          },
+          "trace": {
+            "proxyTokens": 610,
+            "bytes": 1720,
+            "chars": 1720
+          },
+          "warnings": {
+            "proxyTokens": 1,
+            "bytes": 2,
+            "chars": 2
+          },
+          "envelopeOverheadApprox": {
+            "proxyTokens": 97,
+            "bytes": 435,
+            "chars": 435
+          }
+        },
+        "finalAnswer": {
+          "proxyTokens": 419,
+          "bytes": 1924,
+          "chars": 1924
+        },
+        "toolChannel": {
+          "proxyTokens": 2543,
+          "bytes": 8618,
+          "chars": 8618
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-103"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": {
+        "coldExecute": false,
+        "executeWallMs": 283,
+        "innerMs": 4,
+        "overheadMs": 279
+      },
+      "memory": {
+        "gatewayRssBytes": 83083264
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "4b9c755acd734575"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "native-TASK-103-r1",
+      "client": "model-free",
+      "arm": "native",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-103",
+      "repIndex": 1,
+      "warmup": false,
+      "counted": true,
+      "startedAt": "2026-12-13T23:56:38.516Z",
+      "models": [],
+      "wallMs": 5,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 0,
+        "toolTurns": 3,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 0,
+        "toolsListInPrompt": true
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "docs.read_doc": 1,
+          "graph.get_impact": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 595,
+          "bytes": 2178,
+          "chars": 2178
+        },
+        "intermediate": {
+          "proxyTokens": 833,
+          "bytes": 3549,
+          "chars": 3549
+        },
+        "finalAnswer": {
+          "proxyTokens": 419,
+          "bytes": 1924,
+          "chars": 1924
+        },
+        "toolChannel": {
+          "proxyTokens": 1428,
+          "bytes": 5727,
+          "chars": 5727
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-103"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": null,
+      "memory": {
+        "gatewayRssBytes": 83263488
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "4b9c755acd734575",
+      "codemodeToolsListCount": 3,
+      "goldenSanity": true,
+      "primaryDocSanity": "DOC-S1",
+      "primaryComponentSanity": "COMP-RANK"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "codemode-model-free-TASK-103-r2",
+      "client": "model-free",
+      "arm": "codemode-model-free",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-103",
+      "repIndex": 2,
+      "warmup": false,
+      "counted": true,
+      "startedAt": "2026-12-13T23:56:38.814Z",
+      "models": [],
+      "wallMs": 292,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 2,
+        "toolTurns": 1,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 1
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "docs.read_doc": 1,
+          "graph.get_impact": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 1417,
+          "bytes": 4539,
+          "chars": 4539
+        },
+        "intermediate": {
+          "proxyTokens": 1128,
+          "bytes": 4079,
+          "chars": 4079
+        },
+        "intermediateBreakdown": {
+          "result": {
+            "proxyTokens": 419,
+            "bytes": 1924,
+            "chars": 1924
+          },
+          "trace": {
+            "proxyTokens": 612,
+            "bytes": 1720,
+            "chars": 1720
+          },
+          "warnings": {
+            "proxyTokens": 1,
+            "bytes": 2,
+            "chars": 2
+          },
+          "envelopeOverheadApprox": {
+            "proxyTokens": 97,
+            "bytes": 435,
+            "chars": 435
+          }
+        },
+        "finalAnswer": {
+          "proxyTokens": 419,
+          "bytes": 1924,
+          "chars": 1924
+        },
+        "toolChannel": {
+          "proxyTokens": 2545,
+          "bytes": 8618,
+          "chars": 8618
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-103"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": {
+        "coldExecute": false,
+        "executeWallMs": 286,
+        "innerMs": 4,
+        "overheadMs": 282
+      },
+      "memory": {
+        "gatewayRssBytes": 83771392
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "4b9c755acd734575"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "native-TASK-103-r2",
+      "client": "model-free",
+      "arm": "native",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-103",
+      "repIndex": 2,
+      "warmup": false,
+      "counted": true,
+      "startedAt": "2026-12-13T23:56:38.826Z",
+      "models": [],
+      "wallMs": 6,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 0,
+        "toolTurns": 3,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 0,
+        "toolsListInPrompt": true
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "docs.read_doc": 1,
+          "graph.get_impact": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 595,
+          "bytes": 2178,
+          "chars": 2178
+        },
+        "intermediate": {
+          "proxyTokens": 833,
+          "bytes": 3549,
+          "chars": 3549
+        },
+        "finalAnswer": {
+          "proxyTokens": 419,
+          "bytes": 1924,
+          "chars": 1924
+        },
+        "toolChannel": {
+          "proxyTokens": 1428,
+          "bytes": 5727,
+          "chars": 5727
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-103"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": null,
+      "memory": {
+        "gatewayRssBytes": 84377600
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "4b9c755acd734575",
+      "codemodeToolsListCount": 3,
+      "goldenSanity": true,
+      "primaryDocSanity": "DOC-S1",
+      "primaryComponentSanity": "COMP-RANK"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "codemode-model-free-TASK-103-r3",
+      "client": "model-free",
+      "arm": "codemode-model-free",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-103",
+      "repIndex": 3,
+      "warmup": false,
+      "counted": true,
+      "startedAt": "2026-12-13T23:56:39.132Z",
+      "models": [],
+      "wallMs": 301,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 2,
+        "toolTurns": 1,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 1
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "graph.get_impact": 1,
+          "docs.read_doc": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 1417,
+          "bytes": 4539,
+          "chars": 4539
+        },
+        "intermediate": {
+          "proxyTokens": 1124,
+          "bytes": 4079,
+          "chars": 4079
+        },
+        "intermediateBreakdown": {
+          "result": {
+            "proxyTokens": 419,
+            "bytes": 1924,
+            "chars": 1924
+          },
+          "trace": {
+            "proxyTokens": 608,
+            "bytes": 1720,
+            "chars": 1720
+          },
+          "warnings": {
+            "proxyTokens": 1,
+            "bytes": 2,
+            "chars": 2
+          },
+          "envelopeOverheadApprox": {
+            "proxyTokens": 97,
+            "bytes": 435,
+            "chars": 435
+          }
+        },
+        "finalAnswer": {
+          "proxyTokens": 419,
+          "bytes": 1924,
+          "chars": 1924
+        },
+        "toolChannel": {
+          "proxyTokens": 2541,
+          "bytes": 8618,
+          "chars": 8618
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-103"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": {
+        "coldExecute": false,
+        "executeWallMs": 295,
+        "innerMs": 5,
+        "overheadMs": 290
+      },
+      "memory": {
+        "gatewayRssBytes": 85442560
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "4b9c755acd734575"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "native-TASK-103-r3",
+      "client": "model-free",
+      "arm": "native",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-103",
+      "repIndex": 3,
+      "warmup": false,
+      "counted": true,
+      "startedAt": "2026-12-13T23:56:39.144Z",
+      "models": [],
+      "wallMs": 5,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 0,
+        "toolTurns": 3,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 0,
+        "toolsListInPrompt": true
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "docs.read_doc": 1,
+          "graph.get_impact": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 595,
+          "bytes": 2178,
+          "chars": 2178
+        },
+        "intermediate": {
+          "proxyTokens": 833,
+          "bytes": 3549,
+          "chars": 3549
+        },
+        "finalAnswer": {
+          "proxyTokens": 419,
+          "bytes": 1924,
+          "chars": 1924
+        },
+        "toolChannel": {
+          "proxyTokens": 1428,
+          "bytes": 5727,
+          "chars": 5727
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-103"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": null,
+      "memory": {
+        "gatewayRssBytes": 85901312
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "4b9c755acd734575",
+      "codemodeToolsListCount": 3,
+      "goldenSanity": true,
+      "primaryDocSanity": "DOC-S1",
+      "primaryComponentSanity": "COMP-RANK"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "codemode-model-free-TASK-103-r4",
+      "client": "model-free",
+      "arm": "codemode-model-free",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-103",
+      "repIndex": 4,
+      "warmup": false,
+      "counted": true,
+      "startedAt": "2026-12-13T23:56:39.439Z",
+      "models": [],
+      "wallMs": 289,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 2,
+        "toolTurns": 1,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 1
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "docs.read_doc": 1,
+          "graph.get_impact": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 1417,
+          "bytes": 4539,
+          "chars": 4539
+        },
+        "intermediate": {
+          "proxyTokens": 1124,
+          "bytes": 4079,
+          "chars": 4079
+        },
+        "intermediateBreakdown": {
+          "result": {
+            "proxyTokens": 419,
+            "bytes": 1924,
+            "chars": 1924
+          },
+          "trace": {
+            "proxyTokens": 608,
+            "bytes": 1720,
+            "chars": 1720
+          },
+          "warnings": {
+            "proxyTokens": 1,
+            "bytes": 2,
+            "chars": 2
+          },
+          "envelopeOverheadApprox": {
+            "proxyTokens": 97,
+            "bytes": 435,
+            "chars": 435
+          }
+        },
+        "finalAnswer": {
+          "proxyTokens": 419,
+          "bytes": 1924,
+          "chars": 1924
+        },
+        "toolChannel": {
+          "proxyTokens": 2541,
+          "bytes": 8618,
+          "chars": 8618
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-103"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": {
+        "coldExecute": false,
+        "executeWallMs": 282,
+        "innerMs": 6,
+        "overheadMs": 276
+      },
+      "memory": {
+        "gatewayRssBytes": 87474176
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "4b9c755acd734575"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "native-TASK-103-r4",
+      "client": "model-free",
+      "arm": "native",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-103",
+      "repIndex": 4,
+      "warmup": false,
+      "counted": true,
+      "startedAt": "2026-12-13T23:56:39.451Z",
+      "models": [],
+      "wallMs": 6,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 0,
+        "toolTurns": 3,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 0,
+        "toolsListInPrompt": true
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "docs.read_doc": 1,
+          "graph.get_impact": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 595,
+          "bytes": 2178,
+          "chars": 2178
+        },
+        "intermediate": {
+          "proxyTokens": 833,
+          "bytes": 3549,
+          "chars": 3549
+        },
+        "finalAnswer": {
+          "proxyTokens": 419,
+          "bytes": 1924,
+          "chars": 1924
+        },
+        "toolChannel": {
+          "proxyTokens": 1428,
+          "bytes": 5727,
+          "chars": 5727
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-103"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": null,
+      "memory": {
+        "gatewayRssBytes": 87490560
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "4b9c755acd734575",
+      "codemodeToolsListCount": 3,
+      "goldenSanity": true,
+      "primaryDocSanity": "DOC-S1",
+      "primaryComponentSanity": "COMP-RANK"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "codemode-model-free-TASK-103-r5",
+      "client": "model-free",
+      "arm": "codemode-model-free",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-103",
+      "repIndex": 5,
+      "warmup": false,
+      "counted": true,
+      "startedAt": "2026-12-13T23:56:39.756Z",
+      "models": [],
+      "wallMs": 300,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 2,
+        "toolTurns": 1,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 1
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "graph.find_components": 1,
+          "docs.search_docs": 1,
+          "docs.read_doc": 1,
+          "graph.get_impact": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 1417,
+          "bytes": 4539,
+          "chars": 4539
+        },
+        "intermediate": {
+          "proxyTokens": 1124,
+          "bytes": 4079,
+          "chars": 4079
+        },
+        "intermediateBreakdown": {
+          "result": {
+            "proxyTokens": 419,
+            "bytes": 1924,
+            "chars": 1924
+          },
+          "trace": {
+            "proxyTokens": 608,
+            "bytes": 1720,
+            "chars": 1720
+          },
+          "warnings": {
+            "proxyTokens": 1,
+            "bytes": 2,
+            "chars": 2
+          },
+          "envelopeOverheadApprox": {
+            "proxyTokens": 97,
+            "bytes": 435,
+            "chars": 435
+          }
+        },
+        "finalAnswer": {
+          "proxyTokens": 419,
+          "bytes": 1924,
+          "chars": 1924
+        },
+        "toolChannel": {
+          "proxyTokens": 2541,
+          "bytes": 8618,
+          "chars": 8618
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-103"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": {
+        "coldExecute": false,
+        "executeWallMs": 287,
+        "innerMs": 5,
+        "overheadMs": 282
+      },
+      "memory": {
+        "gatewayRssBytes": 87949312
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "4b9c755acd734575"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "native-TASK-103-r5",
+      "client": "model-free",
+      "arm": "native",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-103",
+      "repIndex": 5,
+      "warmup": false,
+      "counted": true,
+      "startedAt": "2026-12-13T23:56:39.766Z",
+      "models": [],
+      "wallMs": 6,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 0,
+        "toolTurns": 3,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 0,
+        "toolsListInPrompt": true
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "docs.read_doc": 1,
+          "graph.get_impact": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 595,
+          "bytes": 2178,
+          "chars": 2178
+        },
+        "intermediate": {
+          "proxyTokens": 833,
+          "bytes": 3549,
+          "chars": 3549
+        },
+        "finalAnswer": {
+          "proxyTokens": 419,
+          "bytes": 1924,
+          "chars": 1924
+        },
+        "toolChannel": {
+          "proxyTokens": 1428,
+          "bytes": 5727,
+          "chars": 5727
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-103"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": null,
+      "memory": {
+        "gatewayRssBytes": 87965696
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "4b9c755acd734575",
+      "codemodeToolsListCount": 3,
+      "goldenSanity": true,
+      "primaryDocSanity": "DOC-S1",
+      "primaryComponentSanity": "COMP-RANK"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "codemode-model-free-TASK-103-r6",
+      "client": "model-free",
+      "arm": "codemode-model-free",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-103",
+      "repIndex": 6,
+      "warmup": false,
+      "counted": true,
+      "startedAt": "2026-12-13T23:56:40.068Z",
+      "models": [],
+      "wallMs": 294,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 2,
+        "toolTurns": 1,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 1
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "docs.read_doc": 1,
+          "graph.get_impact": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 1417,
+          "bytes": 4539,
+          "chars": 4539
+        },
+        "intermediate": {
+          "proxyTokens": 1126,
+          "bytes": 4079,
+          "chars": 4079
+        },
+        "intermediateBreakdown": {
+          "result": {
+            "proxyTokens": 419,
+            "bytes": 1924,
+            "chars": 1924
+          },
+          "trace": {
+            "proxyTokens": 610,
+            "bytes": 1720,
+            "chars": 1720
+          },
+          "warnings": {
+            "proxyTokens": 1,
+            "bytes": 2,
+            "chars": 2
+          },
+          "envelopeOverheadApprox": {
+            "proxyTokens": 97,
+            "bytes": 435,
+            "chars": 435
+          }
+        },
+        "finalAnswer": {
+          "proxyTokens": 419,
+          "bytes": 1924,
+          "chars": 1924
+        },
+        "toolChannel": {
+          "proxyTokens": 2543,
+          "bytes": 8618,
+          "chars": 8618
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-103"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": {
+        "coldExecute": false,
+        "executeWallMs": 288,
+        "innerMs": 4,
+        "overheadMs": 284
+      },
+      "memory": {
+        "gatewayRssBytes": 88276992
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "4b9c755acd734575"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "native-TASK-103-r6",
+      "client": "model-free",
+      "arm": "native",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-103",
+      "repIndex": 6,
+      "warmup": false,
+      "counted": true,
+      "startedAt": "2026-12-13T23:56:40.080Z",
+      "models": [],
+      "wallMs": 5,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 0,
+        "toolTurns": 3,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 0,
+        "toolsListInPrompt": true
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "docs.read_doc": 1,
+          "graph.get_impact": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 595,
+          "bytes": 2178,
+          "chars": 2178
+        },
+        "intermediate": {
+          "proxyTokens": 833,
+          "bytes": 3549,
+          "chars": 3549
+        },
+        "finalAnswer": {
+          "proxyTokens": 419,
+          "bytes": 1924,
+          "chars": 1924
+        },
+        "toolChannel": {
+          "proxyTokens": 1428,
+          "bytes": 5727,
+          "chars": 5727
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-103"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": null,
+      "memory": {
+        "gatewayRssBytes": 88276992
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "4b9c755acd734575",
+      "codemodeToolsListCount": 3,
+      "goldenSanity": true,
+      "primaryDocSanity": "DOC-S1",
+      "primaryComponentSanity": "COMP-RANK"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "codemode-model-free-TASK-103-r7",
+      "client": "model-free",
+      "arm": "codemode-model-free",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-103",
+      "repIndex": 7,
+      "warmup": false,
+      "counted": true,
+      "startedAt": "2026-12-13T23:56:40.369Z",
+      "models": [],
+      "wallMs": 283,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 2,
+        "toolTurns": 1,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 1
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "graph.get_impact": 1,
+          "docs.read_doc": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 1417,
+          "bytes": 4539,
+          "chars": 4539
+        },
+        "intermediate": {
+          "proxyTokens": 1125,
+          "bytes": 4079,
+          "chars": 4079
+        },
+        "intermediateBreakdown": {
+          "result": {
+            "proxyTokens": 419,
+            "bytes": 1924,
+            "chars": 1924
+          },
+          "trace": {
+            "proxyTokens": 609,
+            "bytes": 1720,
+            "chars": 1720
+          },
+          "warnings": {
+            "proxyTokens": 1,
+            "bytes": 2,
+            "chars": 2
+          },
+          "envelopeOverheadApprox": {
+            "proxyTokens": 97,
+            "bytes": 435,
+            "chars": 435
+          }
+        },
+        "finalAnswer": {
+          "proxyTokens": 419,
+          "bytes": 1924,
+          "chars": 1924
+        },
+        "toolChannel": {
+          "proxyTokens": 2542,
+          "bytes": 8618,
+          "chars": 8618
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-103"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": {
+        "coldExecute": false,
+        "executeWallMs": 277,
+        "innerMs": 4,
+        "overheadMs": 273
+      },
+      "memory": {
+        "gatewayRssBytes": 88686592
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "4b9c755acd734575"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "native-TASK-103-r7",
+      "client": "model-free",
+      "arm": "native",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-103",
+      "repIndex": 7,
+      "warmup": false,
+      "counted": true,
+      "startedAt": "2026-12-13T23:56:40.379Z",
+      "models": [],
+      "wallMs": 5,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 0,
+        "toolTurns": 3,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 0,
+        "toolsListInPrompt": true
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "docs.read_doc": 1,
+          "graph.get_impact": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 595,
+          "bytes": 2178,
+          "chars": 2178
+        },
+        "intermediate": {
+          "proxyTokens": 833,
+          "bytes": 3549,
+          "chars": 3549
+        },
+        "finalAnswer": {
+          "proxyTokens": 419,
+          "bytes": 1924,
+          "chars": 1924
+        },
+        "toolChannel": {
+          "proxyTokens": 1428,
+          "bytes": 5727,
+          "chars": 5727
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-103"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": null,
+      "memory": {
+        "gatewayRssBytes": 89604096
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "4b9c755acd734575",
+      "codemodeToolsListCount": 3,
+      "goldenSanity": true,
+      "primaryDocSanity": "DOC-S1",
+      "primaryComponentSanity": "COMP-RANK"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "codemode-model-free-TASK-103-r8",
+      "client": "model-free",
+      "arm": "codemode-model-free",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-103",
+      "repIndex": 8,
+      "warmup": false,
+      "counted": true,
+      "startedAt": "2026-12-13T23:56:40.669Z",
+      "models": [],
+      "wallMs": 284,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 2,
+        "toolTurns": 1,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 1
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "graph.find_components": 1,
+          "docs.search_docs": 1,
+          "docs.read_doc": 1,
+          "graph.get_impact": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 1417,
+          "bytes": 4539,
+          "chars": 4539
+        },
+        "intermediate": {
+          "proxyTokens": 1125,
+          "bytes": 4079,
+          "chars": 4079
+        },
+        "intermediateBreakdown": {
+          "result": {
+            "proxyTokens": 419,
+            "bytes": 1924,
+            "chars": 1924
+          },
+          "trace": {
+            "proxyTokens": 609,
+            "bytes": 1720,
+            "chars": 1720
+          },
+          "warnings": {
+            "proxyTokens": 1,
+            "bytes": 2,
+            "chars": 2
+          },
+          "envelopeOverheadApprox": {
+            "proxyTokens": 97,
+            "bytes": 435,
+            "chars": 435
+          }
+        },
+        "finalAnswer": {
+          "proxyTokens": 419,
+          "bytes": 1924,
+          "chars": 1924
+        },
+        "toolChannel": {
+          "proxyTokens": 2542,
+          "bytes": 8618,
+          "chars": 8618
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-103"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": {
+        "coldExecute": false,
+        "executeWallMs": 279,
+        "innerMs": 5,
+        "overheadMs": 274
+      },
+      "memory": {
+        "gatewayRssBytes": 89997312
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "4b9c755acd734575"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "native-TASK-103-r8",
+      "client": "model-free",
+      "arm": "native",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-103",
+      "repIndex": 8,
+      "warmup": false,
+      "counted": true,
+      "startedAt": "2026-12-13T23:56:40.678Z",
+      "models": [],
+      "wallMs": 5,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 0,
+        "toolTurns": 3,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 0,
+        "toolsListInPrompt": true
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "docs.read_doc": 1,
+          "graph.get_impact": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 595,
+          "bytes": 2178,
+          "chars": 2178
+        },
+        "intermediate": {
+          "proxyTokens": 833,
+          "bytes": 3549,
+          "chars": 3549
+        },
+        "finalAnswer": {
+          "proxyTokens": 419,
+          "bytes": 1924,
+          "chars": 1924
+        },
+        "toolChannel": {
+          "proxyTokens": 1428,
+          "bytes": 5727,
+          "chars": 5727
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-103"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": null,
+      "memory": {
+        "gatewayRssBytes": 89997312
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "4b9c755acd734575",
+      "codemodeToolsListCount": 3,
+      "goldenSanity": true,
+      "primaryDocSanity": "DOC-S1",
+      "primaryComponentSanity": "COMP-RANK"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "codemode-model-free-TASK-103-r9",
+      "client": "model-free",
+      "arm": "codemode-model-free",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-103",
+      "repIndex": 9,
+      "warmup": false,
+      "counted": true,
+      "startedAt": "2026-12-13T23:56:40.963Z",
+      "models": [],
+      "wallMs": 279,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 2,
+        "toolTurns": 1,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 1
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "docs.read_doc": 1,
+          "graph.get_impact": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 1417,
+          "bytes": 4539,
+          "chars": 4539
+        },
+        "intermediate": {
+          "proxyTokens": 1127,
+          "bytes": 4079,
+          "chars": 4079
+        },
+        "intermediateBreakdown": {
+          "result": {
+            "proxyTokens": 419,
+            "bytes": 1924,
+            "chars": 1924
+          },
+          "trace": {
+            "proxyTokens": 611,
+            "bytes": 1720,
+            "chars": 1720
+          },
+          "warnings": {
+            "proxyTokens": 1,
+            "bytes": 2,
+            "chars": 2
+          },
+          "envelopeOverheadApprox": {
+            "proxyTokens": 97,
+            "bytes": 435,
+            "chars": 435
+          }
+        },
+        "finalAnswer": {
+          "proxyTokens": 419,
+          "bytes": 1924,
+          "chars": 1924
+        },
+        "toolChannel": {
+          "proxyTokens": 2544,
+          "bytes": 8618,
+          "chars": 8618
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-103"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": {
+        "coldExecute": false,
+        "executeWallMs": 274,
+        "innerMs": 5,
+        "overheadMs": 269
+      },
+      "memory": {
+        "gatewayRssBytes": 90292224
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "4b9c755acd734575"
+    },
+    {
+      "schemaVersion": 1,
+      "repId": "native-TASK-103-r9",
+      "client": "model-free",
+      "arm": "native",
+      "tier": "model-free",
+      "scenario": "happy",
+      "taskId": "TASK-103",
+      "repIndex": 9,
+      "warmup": false,
+      "counted": true,
+      "startedAt": "2026-12-13T23:56:40.974Z",
+      "models": [],
+      "wallMs": 5,
+      "roundTrips": 4,
+      "roundTripDetail": {
+        "countMethod": "model-free-scripted-batches",
+        "discoveryTurns": 0,
+        "toolTurns": 3,
+        "finalTurns": 1,
+        "discoveryTurnsExclDescribe": 0,
+        "toolsListInPrompt": true
+      },
+      "upstreamCalls": {
+        "total": 6,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "docs.read_doc": 1,
+          "graph.get_impact": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 595,
+          "bytes": 2178,
+          "chars": 2178
+        },
+        "intermediate": {
+          "proxyTokens": 833,
+          "bytes": 3549,
+          "chars": 3549
+        },
+        "finalAnswer": {
+          "proxyTokens": 419,
+          "bytes": 1924,
+          "chars": 1924
+        },
+        "toolChannel": {
+          "proxyTokens": 1428,
+          "bytes": 5727,
+          "chars": 5727
+        },
+        "payloadSource": "transcript"
+      },
+      "correctness": {
+        "pass": true,
+        "categories": {
+          "format": true,
+          "task": true,
+          "docs": true,
+          "code": true,
+          "tests": true,
+          "dispatch": true,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 1,
+          "docs": 1,
+          "code": 1,
+          "tests": 1,
+          "dispatch": 1
+        },
+        "missingCalls": [],
+        "wrongArgCalls": [],
+        "goldenTaskId": "TASK-103"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "container": null,
+      "memory": {
+        "gatewayRssBytes": 90308608
+      },
+      "gatewayStartupMs": 984,
+      "finalHash": "4b9c755acd734575",
+      "codemodeToolsListCount": 3,
+      "goldenSanity": true,
+      "primaryDocSanity": "DOC-S1",
+      "primaryComponentSanity": "COMP-RANK"
+    }
+  ]
+}

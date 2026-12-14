@@ -1,0 +1,160 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-14T00:02:32.503Z",
+  "tier": "billed",
+  "env": {
+    "datasetVersion": "bench-v1",
+    "datasetHash": "e7dbdb2abcade25304c59e45cda4e676faf99792cbde354a9595864e045d8d79",
+    "gitCommit": "c5fc66550d3aecd7bbce3d563b4f615a2d56099f",
+    "gitWorktree": "dirty",
+    "gatewayVersion": "0.1.0",
+    "node": "v22.23.4",
+    "platform": "darwin/arm64",
+    "os": "ProductName:\t\tmacOS kernel=27.0.0",
+    "cpu": {
+      "brand": "Apple M3 Pro",
+      "cores": 11,
+      "memoryBytes": 19327352832
+    },
+    "hostArch": "arm64",
+    "docker": "29.8.2 linux/aarch64",
+    "sandboxImageId": "sha256:52e21793a622baa4fd8c862ae0a8799d9edb4acbab4cc15ff7051f2cd71df6eb",
+    "sandboxImageRef": "kz-codemode-sandbox:latest",
+    "clients": {
+      "claudeCode": "2.1.332 (Claude Code)",
+      "codex": "codex-cli 0.166.0"
+    },
+    "sdk": {
+      "client": "2.5.0",
+      "server": "2.5.0",
+      "node": "2.1.2"
+    },
+    "tokenizer": {
+      "package": "gpt-tokenizer",
+      "version": "4.1.2",
+      "encoding": "cl100k_base",
+      "kind": "proxy"
+    }
+  },
+  "method": {
+    "repsPerTask": 1,
+    "denyReps": 1,
+    "warmupPerTask": 0,
+    "clients": "codex",
+    "arms": "native",
+    "scenarios": "happy",
+    "tasks": [
+      "TASK-101"
+    ],
+    "denyTask": "TASK-101",
+    "codexHome": "temp-whitelist",
+    "gatewayStartupMs": 983
+  },
+  "records": [
+    {
+      "schemaVersion": 1,
+      "repId": "codex-native-TASK-101-r0",
+      "client": "codex",
+      "arm": "native",
+      "tier": "billed",
+      "scenario": "happy",
+      "taskId": "TASK-101",
+      "repIndex": 0,
+      "warmup": false,
+      "counted": true,
+      "startedAt": "2026-12-14T00:02:31.985Z",
+      "promptHash": "444acf9a328e6df9",
+      "wallMs": 37527,
+      "roundTrips": 2,
+      "roundTripDetail": {
+        "countMethod": "codex-tool-batch-plus-text-proxy",
+        "discoveryTurns": 0,
+        "toolTurns": 1,
+        "finalTurns": 1
+      },
+      "upstreamCalls": {
+        "total": 5,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "graph.get_impact": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 543,
+          "bytes": 1935,
+          "chars": 1935
+        },
+        "intermediate": {
+          "proxyTokens": 298,
+          "bytes": 1149,
+          "chars": 1149
+        },
+        "finalAnswer": {
+          "proxyTokens": 84,
+          "bytes": 294,
+          "chars": 294
+        },
+        "toolChannel": {
+          "proxyTokens": 841,
+          "bytes": 3084,
+          "chars": 3084
+        },
+        "payloadSource": "reconstructed-transcript-projection-incomplete",
+        "sources": {
+          "discovery": "toolsListSnapshot",
+          "intermediate": "reconstructed-transcript-projection-incomplete"
+        }
+      },
+      "clientUsage": {
+        "inputTokens": 85892,
+        "outputTokens": 718,
+        "reasoningOutputTokens": 328,
+        "totalTokens": null,
+        "source": "turn.completed-usage"
+      },
+      "models": [],
+      "costUsd": null,
+      "correctness": {
+        "pass": false,
+        "categories": {
+          "format": true,
+          "task": false,
+          "docs": false,
+          "code": true,
+          "tests": false,
+          "dispatch": false,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 0.5,
+          "docs": 0,
+          "code": 1,
+          "tests": 0,
+          "dispatch": 0.6666666666666666
+        },
+        "missingCalls": [
+          "docs.search_docs",
+          "docs.read_doc"
+        ],
+        "wrongArgCalls": [
+          "docs.search_docs"
+        ],
+        "goldenTaskId": "TASK-101"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "attempts": 0,
+      "container": null,
+      "memory": {
+        "gatewayRssBytes": 78315520
+      },
+      "finalHash": "b1c6e8f47dc0dedc",
+      "sessionHash": "0a6cd91e0ab57e62"
+    }
+  ]
+}

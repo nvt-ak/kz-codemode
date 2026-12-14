@@ -11,7 +11,7 @@
 | Sandbox image | `kz-codemode-sandbox:latest` = `sha256:52e21793a622…` | Profile gate `docker-linux-arm64-quickjs-0.32.0` |
 | Gateway | `0.1.0`, bind `127.0.0.1:20219` mặc định | Xem endpoint bên dưới |
 
-Đây là các phiên bản quan sát tại thời điểm đo, không phải cam kết hỗ trợ mọi phiên bản trước/sau. T09 phải dùng đúng các client/model đã ghi ở lần chạy thành công tiếp theo và ghi lại model id thực tế từ output của client.
+Đây là các phiên bản quan sát tại thời điểm đo, không phải cam kết hỗ trợ mọi phiên bản trước/sau. T09 đã dùng đúng các client đã pin này và ghi lại model id thực tế từ output của client (`gpt-5.6-sol` ở tầng assistant của Claude, alias `room-lead` ở modelUsage/config) trong raw records của `bench/results/`; xem [testing-benchmarks](testing-benchmarks.md).
 
 ## Endpoint và mode (nguồn sự thật: `src/gateway.ts`)
 
@@ -44,6 +44,6 @@ Cách ly config đã dùng: Claude dùng `--mcp-config` ephemeral + `--strict-mc
 
 ## Giới hạn đã biết
 
-- Output cuối >256 KiB hiện fail bằng `TOOL_ERROR` kèm message assertion nội bộ của QuickJS (container teardown) thay vì `OUTPUT_LIMIT` sạch — vẫn là failure tường minh (`isError=true`, không result) nhưng code/message chưa đẹp; ghi nhận cho T10 xử lý ở sandbox runner.
+- Output cuối >256 KiB hiện fail bằng `TOOL_ERROR` kèm message assertion nội bộ của QuickJS (container teardown) thay vì `OUTPUT_LIMIT` sạch — vẫn là failure tường minh (`isError=true`, không result). T10 quyết định giữ đây là giới hạn đã biết trong [release-checklist](release-checklist.md) thay vì sửa sandbox trong task docs: sửa sẽ đổi image digest và buộc re-qualify evidence T05/T06/T09, được xử lý ở follow-up nếu Code Mode được xét lại cho default-enable.
 - Chỉ profile Docker `linux/arm64` đã verify mới bật `execute`.
 - Không authN/Z inbound, không multi-user/remote; chỉ dùng với client/upstream tin cậy trên loopback.

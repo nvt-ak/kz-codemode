@@ -1,0 +1,359 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-14T00:02:32.503Z",
+  "method": {
+    "roundTrip": {
+      "claude": "distinct assistant message ids per episode, final text turn included",
+      "codex": "inferred consecutive mcp_tool_call batches + agent_message turns (proxy)",
+      "modelFree": "scripted logical batches (search batch + describe batch + execute/native batches + final synthesis); theoretical optimum, not model behaviour"
+    },
+    "intermediateTokens": {
+      "native": "sum of serialized MCP tool-result envelopes returned to the model",
+      "codemode": "sum of serialized execute result envelopes returned to the model (result + warnings + trace)",
+      "tokenizer": "gpt-tokenizer 4.1.2 cl100k_base proxy tokens; UTF-8 bytes reported as sensitivity",
+      "discovery": "tools/list snapshot plus search/describe result envelopes; reported separately, excluded from S2 denominator by contract definition but included in toolChannel sensitivity"
+    },
+    "s3Rule": {
+      "codemodeMinPassRate": 0.6,
+      "maxPassRateGapPp": 20
+    },
+    "thresholds": {
+      "s1MinReduction": 0.5,
+      "s2MinReduction": 0.3
+    },
+    "reps": "failed reps (wrong/missing bundle, provider turn failure after episode start) stay in denominators; only pre-episode harness failures are excluded and logged",
+    "pairing": "native vs codemode paired by client+scenario+taskId+repIndex",
+    "tier": "billed",
+    "repsPerTask": 1,
+    "warmupPerTask": 0
+  },
+  "env": {
+    "datasetVersion": "bench-v1",
+    "datasetHash": "e7dbdb2abcade25304c59e45cda4e676faf99792cbde354a9595864e045d8d79",
+    "gitCommit": "c5fc66550d3aecd7bbce3d563b4f615a2d56099f",
+    "gitWorktree": "dirty",
+    "gatewayVersion": "0.1.0",
+    "node": "v22.23.4",
+    "platform": "darwin/arm64",
+    "os": "ProductName:\t\tmacOS kernel=27.0.0",
+    "cpu": {
+      "brand": "Apple M3 Pro",
+      "cores": 11,
+      "memoryBytes": 19327352832
+    },
+    "hostArch": "arm64",
+    "docker": "29.8.2 linux/aarch64",
+    "sandboxImageId": "sha256:52e21793a622baa4fd8c862ae0a8799d9edb4acbab4cc15ff7051f2cd71df6eb",
+    "sandboxImageRef": "kz-codemode-sandbox:latest",
+    "clients": {
+      "claudeCode": "2.1.332 (Claude Code)",
+      "codex": "codex-cli 0.166.0"
+    },
+    "sdk": {
+      "client": "2.5.0",
+      "server": "2.5.0",
+      "node": "2.1.2"
+    },
+    "tokenizer": {
+      "package": "gpt-tokenizer",
+      "version": "4.1.2",
+      "encoding": "cl100k_base",
+      "kind": "proxy"
+    }
+  },
+  "observedModels": [],
+  "inputs": {
+    "files": [
+      "/Users/nvt/Documents/Workspace/Kaopiz/kz-codemode/bench/results/billed-2026-12-14T00-02-32-503Z.json"
+    ],
+    "totalRecords": 1,
+    "countedRecords": 1,
+    "warmupRecords": 0,
+    "excludedRecords": []
+  },
+  "groups": {
+    "codex|happy|native": {
+      "n": 1,
+      "wallMs": {
+        "n": 1,
+        "min": 37527,
+        "p50": 37527,
+        "p95": 37527,
+        "max": 37527,
+        "mean": 37527,
+        "sd": 0,
+        "cv": 0
+      },
+      "roundTrips": {
+        "n": 1,
+        "min": 2,
+        "p50": 2,
+        "p95": 2,
+        "max": 2,
+        "mean": 2,
+        "sd": 0,
+        "cv": 0
+      },
+      "intermediateProxyTokens": {
+        "n": 1,
+        "min": 298,
+        "p50": 298,
+        "p95": 298,
+        "max": 298,
+        "mean": 298,
+        "sd": 0,
+        "cv": 0
+      },
+      "intermediateBytes": {
+        "n": 1,
+        "min": 1149,
+        "p50": 1149,
+        "p95": 1149,
+        "max": 1149,
+        "mean": 1149,
+        "sd": 0,
+        "cv": 0
+      },
+      "discoveryProxyTokens": {
+        "n": 1,
+        "min": 543,
+        "p50": 543,
+        "p95": 543,
+        "max": 543,
+        "mean": 543,
+        "sd": 0,
+        "cv": 0
+      },
+      "toolChannelProxyTokens": {
+        "n": 1,
+        "min": 841,
+        "p50": 841,
+        "p95": 841,
+        "max": 841,
+        "mean": 841,
+        "sd": 0,
+        "cv": 0
+      },
+      "finalAnswerProxyTokens": {
+        "n": 1,
+        "min": 84,
+        "p50": 84,
+        "p95": 84,
+        "max": 84,
+        "mean": 84,
+        "sd": 0,
+        "cv": 0
+      },
+      "upstreamCalls": {
+        "n": 1,
+        "min": 5,
+        "p50": 5,
+        "p95": 5,
+        "max": 5,
+        "mean": 5,
+        "sd": 0,
+        "cv": 0
+      },
+      "correctness": {
+        "passRate": 0,
+        "passed": 0,
+        "categoryPassRates": {
+          "task": 0,
+          "docs": 0,
+          "code": 1,
+          "tests": 0,
+          "dispatch": 0
+        }
+      },
+      "errorRate": 0,
+      "rerunRate": 0,
+      "meanRerunsPerRep": 0
+    }
+  },
+  "coldWarm": {
+    "codex|happy|native": {
+      "coldExecuteWallMs": {
+        "n": 0,
+        "min": null,
+        "p50": null,
+        "p95": null,
+        "max": null,
+        "mean": null,
+        "sd": null,
+        "cv": null
+      },
+      "warmExecuteWallMs": {
+        "n": 0,
+        "min": null,
+        "p50": null,
+        "p95": null,
+        "max": null,
+        "mean": null,
+        "sd": null,
+        "cv": null
+      },
+      "coldOverheadMs": {
+        "n": 0,
+        "min": null,
+        "p50": null,
+        "p95": null,
+        "max": null,
+        "mean": null,
+        "sd": null,
+        "cv": null
+      },
+      "warmOverheadMs": {
+        "n": 0,
+        "min": null,
+        "p50": null,
+        "p95": null,
+        "max": null,
+        "mean": null,
+        "sd": null,
+        "cv": null
+      },
+      "gatewayRssBytes": {
+        "n": 1,
+        "min": 78315520,
+        "p50": 78315520,
+        "p95": 78315520,
+        "max": 78315520,
+        "mean": 78315520,
+        "sd": 0,
+        "cv": 0
+      },
+      "nCold": 0,
+      "nWarm": 0
+    }
+  },
+  "byClient": {
+    "codex": {
+      "s3": {
+        "status": "notMeasured",
+        "reason": "missing native and/or codemode happy reps"
+      },
+      "s1": {
+        "status": "notMeasured"
+      },
+      "s2": {
+        "status": "notMeasured"
+      }
+    }
+  },
+  "s4": {
+    "codex|happy|native": {
+      "wallMsP50": 37527,
+      "wallMsP95": 37527,
+      "wallMsN": 1,
+      "errorRate": 0,
+      "rerunRate": 0
+    }
+  },
+  "records": [
+    {
+      "schemaVersion": 1,
+      "repId": "codex-native-TASK-101-r0",
+      "client": "codex",
+      "arm": "native",
+      "tier": "billed",
+      "scenario": "happy",
+      "taskId": "TASK-101",
+      "repIndex": 0,
+      "warmup": false,
+      "counted": true,
+      "startedAt": "2026-12-14T00:02:31.985Z",
+      "promptHash": "444acf9a328e6df9",
+      "wallMs": 37527,
+      "roundTrips": 2,
+      "roundTripDetail": {
+        "countMethod": "codex-tool-batch-plus-text-proxy",
+        "discoveryTurns": 0,
+        "toolTurns": 1,
+        "finalTurns": 1
+      },
+      "upstreamCalls": {
+        "total": 5,
+        "byTool": {
+          "tasks.get_task": 1,
+          "docs.search_docs": 1,
+          "graph.find_components": 1,
+          "graph.get_impact": 1,
+          "graph.get_tests": 1
+        }
+      },
+      "tokens": {
+        "discovery": {
+          "proxyTokens": 543,
+          "bytes": 1935,
+          "chars": 1935
+        },
+        "intermediate": {
+          "proxyTokens": 298,
+          "bytes": 1149,
+          "chars": 1149
+        },
+        "finalAnswer": {
+          "proxyTokens": 84,
+          "bytes": 294,
+          "chars": 294
+        },
+        "toolChannel": {
+          "proxyTokens": 841,
+          "bytes": 3084,
+          "chars": 3084
+        },
+        "payloadSource": "reconstructed-transcript-projection-incomplete",
+        "sources": {
+          "discovery": "toolsListSnapshot",
+          "intermediate": "reconstructed-transcript-projection-incomplete"
+        }
+      },
+      "clientUsage": {
+        "inputTokens": 85892,
+        "outputTokens": 718,
+        "reasoningOutputTokens": 328,
+        "totalTokens": null,
+        "source": "turn.completed-usage"
+      },
+      "models": [],
+      "costUsd": null,
+      "correctness": {
+        "pass": false,
+        "categories": {
+          "format": true,
+          "task": false,
+          "docs": false,
+          "code": true,
+          "tests": false,
+          "dispatch": false,
+          "completeFlag": true
+        },
+        "scores": {
+          "format": 1,
+          "task": 0.5,
+          "docs": 0,
+          "code": 1,
+          "tests": 0,
+          "dispatch": 0.6666666666666666
+        },
+        "missingCalls": [
+          "docs.search_docs",
+          "docs.read_doc"
+        ],
+        "wrongArgCalls": [
+          "docs.search_docs"
+        ],
+        "goldenTaskId": "TASK-101"
+      },
+      "error": null,
+      "rerunCount": 0,
+      "attempts": 0,
+      "container": null,
+      "memory": {
+        "gatewayRssBytes": 78315520
+      },
+      "finalHash": "b1c6e8f47dc0dedc",
+      "sessionHash": "0a6cd91e0ab57e62"
+    }
+  ]
+}

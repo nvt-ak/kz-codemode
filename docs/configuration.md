@@ -44,7 +44,7 @@ Sau khi cập nhật hoặc thay thế atomically file cấu hình, gửi `SIGHU
 
 ## Execute (sandbox)
 
-YAML không có field sandbox. `execute` chỉ được bật khi biến môi trường `KZ_SANDBOX_IMAGE` được đặt lúc `serve` (tùy chọn `KZ_SANDBOX_IMAGE_ID` để pin image ID chính xác); thiếu biến hoặc isolation gate không đạt (daemon/profile/image không thuộc danh sách đã verify) thì `execute` không xuất hiện trong discovery và mọi lời gọi trực tiếp đều fail closed, không có fallback chạy thiếu cách ly. Build image tại chỗ:
+YAML không có field sandbox. `execute` chỉ được bật khi biến môi trường `KZ_SANDBOX_IMAGE` được đặt lúc `serve` (tùy chọn `KZ_SANDBOX_IMAGE_ID` để pin image ID chính xác); thiếu biến hoặc isolation gate không đạt (daemon/profile/image không thuộc danh sách đã verify) thì `execute` không xuất hiện trong discovery và mọi lời gọi trực tiếp đều fail closed, không có fallback chạy thiếu cách ly. Theo quyết định T10 ([release-checklist](release-checklist.md)), chế độ vận hành mặc định là **không đặt biến này** (experimental opt-in vì S1/S2 chưa đạt); tắt lại bằng restart không đặt biến, không cần sửa YAML hay client. Build image tại chỗ:
 
 ```sh
 docker build -t kz-codemode-sandbox:latest sandbox/

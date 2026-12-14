@@ -1,0 +1,45 @@
+ok [claude] native TASK-101 rep=0 pass=false rt=2 wall=13514ms up=1
+ok [claude] codemode TASK-101 rep=0 pass=true rt=6 wall=51429ms up=6
+ok [codex] native TASK-101 rep=0 pass=false rt=4 wall=33027ms up=5
+ok [codex] codemode TASK-101 rep=0 pass=true rt=8 wall=56598ms up=6
+ok [claude] native TASK-101 rep=1 pass=false rt=2 wall=17162ms up=1
+ok [claude] codemode TASK-101 rep=1 pass=true rt=8 wall=51331ms up=6
+ok [codex] native TASK-101 rep=1 pass=false rt=4 wall=31261ms up=4
+ok [codex] codemode TASK-101 rep=1 pass=false rt=12 wall=112330ms up=14
+ok [claude] native TASK-101 rep=2 pass=false rt=3 wall=21075ms up=3
+ok [claude] codemode TASK-101 rep=2 pass=true rt=11 wall=62615ms up=6
+ok [codex] native TASK-101 rep=2 pass=false rt=5 wall=42177ms up=7
+ok [codex] codemode TASK-101 rep=2 pass=true rt=7 wall=73448ms up=6
+ok [claude] native TASK-102 rep=0 pass=false rt=6 wall=51344ms up=7
+ok [claude] codemode TASK-102 rep=0 pass=true rt=8 wall=54441ms up=6
+ok [codex] native TASK-102 rep=0 pass=false rt=5 wall=36882ms up=6
+ok [codex] codemode TASK-102 rep=0 pass=false rt=7 wall=60388ms up=12
+ok [claude] native TASK-102 rep=1 pass=false rt=2 wall=18059ms up=1
+ok [claude] codemode TASK-102 rep=1 pass=true rt=10 wall=61870ms up=6
+ok [codex] native TASK-102 rep=1 pass=false rt=4 wall=29809ms up=4
+ok [codex] codemode TASK-102 rep=1 pass=true rt=7 wall=94875ms up=6
+ok [claude] native TASK-102 rep=2 pass=false rt=5 wall=38066ms up=6
+ok [claude] codemode TASK-102 rep=2 pass=true rt=6 wall=44231ms up=6
+ok [codex] native TASK-102 rep=2 pass=false rt=2 wall=10630ms up=1
+ok [codex] codemode TASK-102 rep=2 pass=true rt=6 wall=75860ms up=6
+ok [claude] native TASK-103 rep=0 pass=false rt=5 wall=39353ms up=6
+ok [claude] codemode TASK-103 rep=0 pass=true rt=9 wall=54884ms up=6
+ok [codex] native TASK-103 rep=0 pass=false rt=4 wall=26897ms up=5
+ok [codex] codemode TASK-103 rep=0 pass=true rt=7 wall=70003ms up=6
+ok [claude] native TASK-103 rep=1 pass=false rt=3 wall=31957ms up=2
+ok [claude] codemode TASK-103 rep=1 pass=true rt=7 wall=46055ms up=6
+ok [codex] native TASK-103 rep=1 pass=false rt=4 wall=29568ms up=5
+ok [codex] codemode TASK-103 rep=1 pass=false rt=8 wall=67721ms up=15
+ok [claude] native TASK-103 rep=2 pass=false rt=2 wall=13115ms up=1
+ok [claude] codemode TASK-103 rep=2 pass=true rt=8 wall=57610ms up=6
+ok [codex] native TASK-103 rep=2 pass=false rt=2 wall=14840ms up=1
+ok [codex] codemode TASK-103 rep=2 pass=true rt=8 wall=65776ms up=6
+ok [claude] native TASK-101 deny-r0 pass=false rt=9 wall=74133ms up=10
+ok [claude] codemode TASK-101 deny-r0 pass=true rt=18 wall=120937ms up=11
+ok [codex] native TASK-101 deny-r0 pass=false rt=8 wall=60065ms up=9
+ok [codex] codemode TASK-101 deny-r0 pass=true rt=9 wall=90445ms up=10
+{
+  "records": "~/Documents/Workspace/Kaopiz/kz-codemode/bench/results/billed-2026-12-14T01-20-45-847Z.json",
+  "reportMd": "/Users/nvt/Documents/Workspace/Kaopiz/kz-codemode/bench/results/report-billed-2026-12-14T01-20-45-847Z.md",
+  "counted": 40
+}

@@ -8,10 +8,10 @@ Người dùng cá nhân dùng Codex và Claude Code thường phải quản lý
 
 - Kết nối upstream stdio và Streamable HTTP; duy trì catalog và cho phép discovery/proxy native.
 - Nhập cấu hình client bằng preview một lần, sau đó gateway sở hữu cấu hình riêng; không phụ thuộc việc đọc cấu hình client khi chạy.
-- Mục tiêu tiếp theo là Code Mode với execute có ranh giới bảo mật được thiết kế và kiểm thử; hiện chưa tồn tại.
+- Code Mode read-only đã được triển khai dưới dạng `execute` opt-in sau isolation gate trên một profile cục bộ đã verify, nhưng ở trạng thái experimental và **không bật mặc định** vì benchmark (T09) chưa đạt ngưỡng round-trip/token; xem [release-checklist](release-checklist.md).
 
-Không thuộc phạm vi hiện tại: hosting nhiều người dùng, xác thực/ủy quyền, triển khai remote, sandbox, tự động sửa cấu hình client, hay đảm bảo tương thích mọi tính năng MCP.
+Không thuộc phạm vi hiện tại: hosting nhiều người dùng, xác thực/ủy quyền, triển khai remote, sandbox production/đa người dùng, write tools, tự động sửa cấu hình client, hay đảm bảo tương thích mọi tính năng MCP.
 
 ## Tiêu chí thành công đề xuất
 
-Hai client kết nối cùng gateway, gọi đúng upstream từ catalog ổn định, giữ schema/kết quả theo hợp đồng đã kiểm chứng, rollback được và không làm lộ secret trong preview. Đánh giá bằng integration test thực tế và benchmark có baseline, không xem các mục tiêu này là kết quả đã đo. Xem [roadmap](roadmap.md) và [testing](testing-benchmarks.md).
+Hai client đã pin kết nối cùng gateway và hoàn thành workflow đại diện (T08), gọi đúng upstream từ catalog ổn định, giữ schema/kết quả theo hợp đồng đã kiểm chứng, rollback được và không làm lộ secret trong preview. Benchmark có baseline đã đo (T09): correctness đạt theo rule đã chốt nhưng lợi ích round-trip/token chưa đạt ngưỡng, vì vậy Code Mode giữ experimental. Xem [roadmap](roadmap.md), [testing](testing-benchmarks.md) và [release-checklist](release-checklist.md).
