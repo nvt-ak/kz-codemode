@@ -64,6 +64,21 @@ the upstream. The acknowledgment confirms that providers and editors are closed;
 it cannot enforce that condition. Without explicit approvals, an interactive terminal can
 prompt for them. `--port` selects the first local port (default 20219); each
 scope uses a successive port. Dry-run does not start upstreams or change files.
+After building and installing a new CLI version, update the managed release and
+restart its gateways without re-running migration:
+
+```sh
+pnpm run build
+npm install -g .
+kz-codemode update
+kz-codemode doctor
+```
+
+`update` builds and verifies the sandbox image before stopping gateways. It keeps
+provider files, policy and credentials unchanged, updates all managed scopes, and
+restores their previous runtime releases if cutover fails. Reconnect MCP clients
+after completion. `setup` on an active migration does not upgrade its runtime.
+
 `doctor` checks migration and gateway readiness. `rollback` restores backed-up
 originals when the managed files have not changed; reconnect MCP clients after
 migration or rollback. The private managed directory contains backups and

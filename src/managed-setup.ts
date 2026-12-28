@@ -1,5 +1,6 @@
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { once } from "node:events";
 import {
   chmod,
   lstat,
@@ -484,18 +485,15 @@ export async function probe(
     await client.close();
   }
 }
-async function prepare(
-  config: Config,
-  options: SetupOptions,
-): Promise<Runtime> {
+async function prepareSandbox(dir: string) {
   const release = await stage("release installation", () => installRelease(
     packageRoot,
-    join(options.dir, "..", "..", "releases"),
+    join(dir, "..", "..", "releases"),
   ));
   await stage("release verification", () => verifyRelease(release.path, release.digest, process.versions.modules));
   const releaseImage = `${image}-${release.digest}`;
   const iidFile = join(
-    options.dir,
+    dir,
     `image-${randomBytes(16).toString("hex")}.iid`,
   );
   let imageId: string;
@@ -539,6 +537,15 @@ async function prepare(
   }));
   if (!gate.approved)
     throw new ManagedError("Docker sandbox isolation profile not approved");
+  return { image: imageId, imageId: gate.imageId, release: release.path,
+    releaseDigest: release.digest, nodeAbi: process.versions.modules };
+}
+
+async function prepare(
+  config: Config,
+  options: SetupOptions,
+): Promise<Runtime> {
+  const sandbox = await prepareSandbox(options.dir);
   await chmod(options.dir, 0o700);
   await writeFile(join(options.dir, "gateway.yaml"), yaml(config), {
     mode: 0o600,
@@ -548,27 +555,23 @@ async function prepare(
   const generation = randomBytes(32).toString("hex");
   const desired: Runtime = {
     version: 1,
-    image: imageId,
-    imageId: gate.imageId,
+    ...sandbox,
     port: options.port,
     pid: 0,
     token,
     providerToken: options.providerToken,
-    release: release.path,
-    releaseDigest: release.digest,
     generation,
-    nodeAbi: process.versions.modules,
   };
   await writeDurable(
     join(options.dir, "desired.json"),
     JSON.stringify(desired),
   );
-  await stage("release verification", () => verifyRelease(release.path, release.digest, process.versions.modules));
+  await stage("release verification", () => verifyRelease(sandbox.release, sandbox.releaseDigest, sandbox.nodeAbi));
   console.error("Managed setup: runtime launch and readiness...");
   const child = spawn(
     process.execPath,
     [
-      join(release.path, "dist/cli.js"),
+      join(sandbox.release, "dist/cli.js"),
       "managed-serve",
       "--runtime",
       options.dir,
@@ -621,6 +624,7 @@ export async function ensureRuntime(
   dir: string,
   launch = spawn,
   verify = verifyRelease,
+  startupTimeoutMs = 10_000,
 ) {
   const path = join(dir, "runtime.json");
   let runtime: Runtime;
@@ -674,13 +678,14 @@ export async function ensureRuntime(
   try {
     child.stdin.end(`${desired.generation}\n`);
     child.unref();
-    for (let i = 0; i < 100; i++) {
+    const deadline = Date.now() + startupTimeoutMs;
+    while (Date.now() < deadline) {
       try {
         const health = await fetch(
           `http://127.0.0.1:${runtime.port}/_managed/health`,
           {
             headers: { authorization: `Bearer ${runtime.token}` },
-            signal: AbortSignal.timeout(500),
+            signal: AbortSignal.timeout(Math.min(500, Math.max(1, deadline - Date.now()))),
           },
         );
         if (health.status === 204) return;
@@ -688,14 +693,16 @@ export async function ensureRuntime(
         /* wait for managed listener */
       }
       if (child.exitCode !== null) break;
-      await delay(100);
+      await delay(Math.min(100, Math.max(0, deadline - Date.now())));
     }
     throw new Error("Managed gateway failed to relaunch");
   } catch (error) {
-    try {
-      await stop(runtime);
-    } catch {
-      /* no authenticated listener */
+    // This child may hold ownership.lock before opening its HTTP listener.
+    // Reap our own failed launch before rollback tries to acquire that lock.
+    if (child.exitCode === null && child.signalCode === null) {
+      const exited = once(child, "exit");
+      child.kill("SIGKILL");
+      await exited;
     }
     throw error;
   }
@@ -1238,6 +1245,67 @@ export async function doctor(dir: string) {
     "Managed gateway is ready; reconnect clients after any configuration change.",
   );
 }
+/** Update installed runtime assets without migrating provider files or changing policy. */
+export async function update(
+  dir: string,
+  seam: {
+    prepare?: typeof prepareSandbox;
+    stop?: typeof stop;
+    ensure?: typeof ensureRuntime;
+    check?: typeof checkScope;
+  } = {},
+) {
+  await withMigrationLock(dir, async () => {
+    await verifyActiveMigration(dir);
+    const scopes = await scopeDirectories(dir);
+    // Build and verify before revoking any running gateway's startup authority.
+    const sandbox = await (seam.prepare ?? prepareSandbox)(scopes[0]);
+    const previous = await Promise.all(scopes.map(async (scope) => ({
+      scope,
+      runtime: JSON.parse(await readFile(join(scope, "desired.json"), "utf8")) as Runtime,
+    })));
+    const changed: typeof previous = [];
+    const halt = async (scope: string, runtime: Runtime) => {
+      await withManagedLock(scope, "ownership.lock", () =>
+        rm(join(scope, "desired.json"), { force: true }));
+      try { await (seam.stop ?? stop)(runtime); }
+      catch (error) {
+        if (!(error instanceof TypeError) ||
+          (error.cause as NodeJS.ErrnoException | undefined)?.code !== "ECONNREFUSED") throw error;
+      }
+    };
+    const publish = async (scope: string, runtime: Runtime) => {
+      await withManagedLock(scope, "ownership.lock", async () => {
+        await writeDurable(join(scope, "desired.json"), JSON.stringify(runtime));
+        // ensureRuntime must authenticate and start using the newly pinned release.
+        await rm(join(scope, "runtime.json"), { force: true });
+      });
+      await (seam.ensure ?? ensureRuntime)(scope);
+      await (seam.check ?? checkScope)(scope);
+    };
+    try {
+      for (const entry of previous) {
+        changed.push(entry);
+        await halt(entry.scope, entry.runtime);
+        await publish(entry.scope, { ...entry.runtime, ...sandbox, pid: 0,
+          generation: randomBytes(32).toString("hex") });
+      }
+    } catch (error) {
+      let restoreFailed = false;
+      for (const entry of changed.reverse()) {
+        try {
+          await halt(entry.scope, entry.runtime);
+          await publish(entry.scope, entry.runtime);
+        } catch { restoreFailed = true; }
+      }
+      if (restoreFailed)
+        throw new ManagedError("Managed update failed; previous runtime recovery incomplete. Run doctor before retrying.");
+      throw new ManagedError("Managed update failed; previous runtime restored.");
+    }
+  });
+  console.log("Managed runtime updated and ready. Reconnect MCP clients.");
+}
+
 export async function rollback(dir: string, beforeOwnershipLock?: () => void) {
   await withMigrationLock(dir, async () => {
     await rollbackMigration(dir);
