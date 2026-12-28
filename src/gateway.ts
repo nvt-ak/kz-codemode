@@ -19,6 +19,7 @@ import {
 } from "@modelcontextprotocol/node";
 import { configSchema, type ConfigInput } from "./config.js";
 import { createPolicySnapshot } from "./policy.js";
+import { authorized, managedPolicyPath, managePolicy, PolicyFailure, readPolicyRequest, sendJson, type PolicyRuntime } from "./managed-policy.js";
 import { dispatchUpstream } from "./upstream.js";
 import { ContainerRuntime } from "./execution/container-runtime.js";
 import { ContainerLifecycle } from "./execution/container-lifecycle.js";
@@ -59,7 +60,11 @@ export type GatewayOptions = Readonly<{
   /** Private OAuth credential directory; required for managed runtimes, derived from the managed directory. */
   oauthDirectory?: string;
   managedToken?: string;
-  managedControl?: Readonly<{ token: string; shutdown: () => void }>;
+  managedControl?: Readonly<{
+    token: string;
+    shutdown: () => void;
+    policy?: { dir: string; runtime: PolicyRuntime };
+  }>;
   /** @internal Uses the runner's existing deterministic test seam. */
   executionDependencies?: ExecutionDependencies;
   sandbox?: Readonly<{
@@ -278,8 +283,49 @@ export async function startGateway(
         res.writeHead(403).end();
         return;
       }
+      if (url.pathname === "/_managed/health" && !degraded)
+        res.setHeader("X-KZ-Policy-Version", snapshot.version);
       res.writeHead(204).end();
       if (url.pathname === "/_managed/shutdown") options.managedControl.shutdown();
+      return;
+    }
+    const admin = options?.managedControl;
+    if (url.pathname === managedPolicyPath && admin?.policy) {
+      const address = http.address();
+      if (!address || typeof address === "string" || req.headers.host !== `127.0.0.1:${address.port}` ||
+          req.headers.origin !== undefined || !authorized(req, admin.token)) {
+        sendJson(res, 403, { code: "forbidden" });
+        return;
+      }
+      if (url.search || (req.method !== "GET" && req.method !== "PUT")) {
+        sendJson(res, 405, { code: "invalid_request" });
+        return;
+      }
+      try {
+        const request = req.method === "PUT" ? await readPolicyRequest(req) : undefined;
+        const view = await managePolicy({
+          ...admin.policy,
+          request,
+          bootConfig: config,
+          current: () => ({ degraded, version: snapshot.version }),
+          catalog: () => {
+            const servers = new Map(Object.keys(config.servers).map((name) => [name, { name, tools: [] as { name: string; grantable: boolean }[] }]));
+            for (const entry of entries.values()) {
+              const name = entry.original.name;
+              servers.get(entry.server)?.tools.push({ name, grantable: !!name && !name.includes("*") && !entry.server.includes("*") });
+            }
+            return [...servers.values()];
+          },
+          suspend: () => { ++revision; degraded = true; },
+          adopt: (policy) => { snapshot = createPolicySnapshot(policy); degraded = false; },
+        });
+        sendJson(res, 200, view);
+        if (request)
+          void Promise.allSettled([...downstream].map((server) => server.sendToolListChanged()));
+      } catch (error) {
+        if (error instanceof PolicyFailure) sendJson(res, error.status, { code: error.code });
+        else sendJson(res, 503, { code: "verification_failed" });
+      }
       return;
     }
     if (url.pathname !== "/mcp") {

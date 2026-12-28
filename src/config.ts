@@ -48,23 +48,22 @@ const http = z
     if (url.username || url.password || url.hash || (url.protocol !== "https:" && !(url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)))) ctx.addIssue({ code: "custom", message: "OAuth requires HTTPS or loopback HTTP without URL credentials or fragment" });
     if (Object.keys(value.headers ?? {}).some(key => key.toLowerCase() === "authorization")) ctx.addIssue({ code: "custom", message: "OAuth cannot be combined with an Authorization header" });
   });
+const exactIdentity = z.string().min(1)
+  .refine((value) => !value.includes("*"), "Wildcards are not supported");
 const toolIdentity = z
   .object({
-    server: z
-      .string()
-      .min(1)
-      .refine((value) => !value.includes("*"), "Wildcards are not supported"),
-    tool: z
-      .string()
-      .min(1)
-      .refine((value) => !value.includes("*"), "Wildcards are not supported"),
+    server: exactIdentity,
+    tool: exactIdentity,
   })
   .strict();
-const policy = z
-  .object({
-    allow: z.array(toolIdentity).default([]),
-  })
-  .strict();
+export const policyChangesSchema = z.object({
+  allow: z.array(toolIdentity),
+  paused: z.array(exactIdentity),
+}).strict();
+const policy = policyChangesSchema.partial().extend({
+  allow: z.array(toolIdentity).default([]),
+  revision: z.uuid().optional(),
+}).strict();
 export const configSchema = z
   .object({
     servers: z
@@ -78,6 +77,9 @@ export const configSchema = z
   .strict();
 export type Config = z.infer<typeof configSchema>;
 export type ConfigInput = z.input<typeof configSchema>;
+export function parseConfig(text: string): Config {
+  return configSchema.parse(parseYaml(text));
+}
 export async function loadConfig(path: string): Promise<Config> {
-  return configSchema.parse(parseYaml(await readFile(path, "utf8")));
+  return parseConfig(await readFile(path, "utf8"));
 }

@@ -8,7 +8,7 @@ const require = createRequire(import.meta.url);
 
 type Flock = (
   fd: number,
-  operation: "ex" | "un",
+  operation: "ex" | "exnb" | "un",
   callback: (error: NodeJS.ErrnoException | null) => void,
 ) => void;
 
@@ -17,6 +17,7 @@ export async function withManagedLock<T>(
   dir: string,
   name: string,
   action: () => Promise<T>,
+  nonBlocking = false,
 ): Promise<T> {
   if (process.platform !== "darwin" && process.platform !== "linux")
     throw new ManagedError(
@@ -41,13 +42,12 @@ export async function withManagedLock<T>(
   await mkdir(dir, { recursive: true, mode: 0o700 });
   const file = await open(join(dir, name), "a", 0o600);
   const lockAsync = promisify(flock);
-  const lock = (operation: "ex" | "un") => lockAsync(file.fd, operation);
   try {
-    await lock("ex");
+    await lockAsync(file.fd, nonBlocking ? "exnb" : "ex");
     try {
       return await action();
     } finally {
-      await lock("un");
+      await lockAsync(file.fd, "un");
     }
   } finally {
     await file.close();
