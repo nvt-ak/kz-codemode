@@ -26,6 +26,9 @@ Chỉ đánh dấu `[x]` khi có evidence; mục không áp dụng phải ghi l�
 | T08 | [Claude Code và Codex compatibility](T08-client-compatibility.md) | T07 | verified |
 | T09 | [Correctness eval và benchmark](T09-benchmark.md) | T08 | verified |
 | T10 | [Documentation, ADR và release decision](T10-release-gates.md) | T06, T08, T09 | verified |
+| T11 | [Execute surface redesign và re-benchmark](T11-execute-surface-redesign.md) | T07, T08, T09, T10 | todo |
+
+T11 là follow-up đổi bề mặt model-facing, giữ lõi bảo mật và đo lại theo T09; chưa đổi behavior hoặc quyết định experimental/disabled-by-default của T10. Amendment R9/surface và kill criteria nằm trong task T11.
 
 ## Requirement coverage
 
