@@ -51,7 +51,7 @@ test("CLI picker isolates conflicting upstreams, hides inputs and cancels before
     await writeFile(cycleSource, cycleText);
     const cyclic = spawnSync("/usr/bin/expect", ["-c", `set timeout 10\nspawn $env(NODE_BINARY) $env(CLI) setup --source $env(CYCLE)\nexpect "Connect to configured MCP servers"\nsend "yes\\r"\nexpect eof\nset r [wait]\nexit [lindex $r 3]\n`], { encoding: "utf8", timeout: 15000, env: { ...env, CYCLE: cycleSource } });
     assert.notEqual(cyclic.status, 0, cyclic.stdout);
-    assert.match(cyclic.stdout, /Catalog connection, authentication or discovery failed/);
+    assert.match(cyclic.stdout, /tool catalog request failed/);
     assert.equal(await readFile(cycleSource, "utf8"), cycleText);
     await rm(pidFile);
     const timeoutTest = `import {connectCatalog} from ${JSON.stringify(new URL("./upstream-catalog.js", import.meta.url).href)}; const spec={transport:'stdio',command:process.execPath,args:[process.env.SLOW_SCRIPT],env:{PIDFILE:process.env.PIDFILE}}; try { await connectCatalog(spec,AbortSignal.timeout(500)); process.exitCode=2; } catch { console.log('timed out'); }`;
@@ -59,6 +59,47 @@ test("CLI picker isolates conflicting upstreams, hides inputs and cancels before
     assert.equal(timed.status, 0, timed.stderr); assert.match(timed.stdout, /timed out/);
     const timedPid = Number(await readFile(pidFile, "utf8"));
     assert.throws(() => process.kill(timedPid, 0), /ESRCH/);
+
+    const missingSource = join(a, ".mcp.json");
+    await writeFile(missingSource, JSON.stringify({ mcpServers: { missing: { command: join(dir, "not-installed") } } }));
+    const missingResult = spawnSync("/usr/bin/expect", ["-c", `set timeout 10\nspawn $env(NODE_BINARY) $env(CLI) setup --source $env(MISSING)\nexpect "Connect to configured MCP servers"\nsend "yes\\r"\nexpect eof\nset r [wait]\nexit [lindex $r 3]\n`], { encoding: "utf8", timeout: 15000, env: { ...env, MISSING: missingSource } });
+    assert.notEqual(missingResult.status, 0, missingResult.stdout);
+    assert.match(missingResult.stdout, /configured command was not found/);
+    assert.doesNotMatch(missingResult.stdout, /not-installed|ENOENT/);
+    const hostileSource = join(a, ".mcp.json");
+    await writeFile(hostileSource, JSON.stringify({ mcpServers: { ["oops\u001b[31mSECRET\u202e"]: { command: join(dir, "not-installed") } } }));
+    const hostile = spawnSync("/usr/bin/expect", ["-c", `set timeout 10\nspawn $env(NODE_BINARY) $env(CLI) setup --source $env(HOSTILE)\nexpect "Connect to configured MCP servers"\nsend "yes\\r"\nexpect eof\nset r [wait]\nexit [lindex $r 3]\n`], { encoding: "utf8", timeout: 15000, env: { ...env, HOSTILE: hostileSource } });
+    assert.notEqual(hostile.status, 0, hostile.stdout);
+    assert.match(hostile.stdout, /configured command was not found/);
+    assert.doesNotMatch(hostile.stdout, /\\x1b|\\u202e|not-installed/);
+    assert.equal(await readFile(hostileSource, "utf8"), JSON.stringify({ mcpServers: { ["oops\u001b[31mSECRET\u202e"]: { command: join(dir, "not-installed") } } }));
+
+    const invalidHandshake = join(dir, "invalid-handshake.cjs"), invalidSource = join(a, ".mcp.json");
+    await writeFile(invalidHandshake, `const rl=require('readline').createInterface({input:process.stdin});rl.on('line',l=>{const q=JSON.parse(l);if(q.id!==undefined)console.log(JSON.stringify({jsonrpc:'2.0',id:q.id,result:{protocolVersion:'not-a-supported-version',capabilities:{},serverInfo:{name:'invalid',version:'1'}}}));});`);
+    await writeFile(invalidSource, JSON.stringify({ mcpServers: { invalid: { command: process.execPath, args: [invalidHandshake] } } }));
+    const invalid = spawnSync("/usr/bin/expect", ["-c", `set timeout 10\nspawn $env(NODE_BINARY) $env(CLI) setup --source $env(INVALID) --discovery-timeout-ms 2000\nexpect "Connect to configured MCP servers"\nsend "yes\\r"\nexpect eof\nset r [wait]\nexit [lindex $r 3]\n`], { encoding: "utf8", timeout: 15000, env: { ...env, INVALID: invalidSource } });
+    assert.notEqual(invalid.status, 0, invalid.stdout);
+    assert.match(invalid.stdout, /MCP handshake failed/);
+    assert.doesNotMatch(invalid.stdout, /not-a-supported-version/);
+    assert.equal(await readFile(invalidSource, "utf8"), JSON.stringify({ mcpServers: { invalid: { command: process.execPath, args: [invalidHandshake] } } }));
+
+    const badCatalog = join(dir, "bad-catalog.cjs"), badCatalogSource = join(a, ".mcp.json");
+    await writeFile(badCatalog, `const rl=require('readline').createInterface({input:process.stdin});rl.on('line',l=>{const q=JSON.parse(l);if(q.id===undefined)return;if(q.method==='initialize')console.log(JSON.stringify({jsonrpc:'2.0',id:q.id,result:{protocolVersion:q.params.protocolVersion,capabilities:{tools:{}},serverInfo:{name:'bad',version:'1'}}}));else if(q.method==='tools/list')console.log(JSON.stringify({jsonrpc:'2.0',id:q.id,error:{code:-32000,message:'CATALOG_SECRET'}}));});`);
+    await writeFile(badCatalogSource, JSON.stringify({ mcpServers: { bad: { command: process.execPath, args: [badCatalog] } } }));
+    const bad = spawnSync("/usr/bin/expect", ["-c", `set timeout 10\nspawn $env(NODE_BINARY) $env(CLI) setup --source $env(BAD)\nexpect "Connect to configured MCP servers"\nsend "yes\\r"\nexpect eof\nset r [wait]\nexit [lindex $r 3]\n`], { encoding: "utf8", timeout: 15000, env: { ...env, BAD: badCatalogSource } });
+    assert.notEqual(bad.status, 0, bad.stdout);
+    assert.match(bad.stdout, /tool catalog request failed/);
+    assert.doesNotMatch(bad.stdout, /CATALOG_SECRET|-32000/);
+    assert.equal(await readFile(badCatalogSource, "utf8"), JSON.stringify({ mcpServers: { bad: { command: process.execPath, args: [badCatalog] } } }));
+
+    const delayed = join(dir, "delayed.cjs"), delayedSource = join(a, ".mcp.json");
+    await writeFile(delayed, `const rl=require('readline').createInterface({input:process.stdin});rl.on('line',l=>{const q=JSON.parse(l);if(q.id===undefined)return;if(q.method==='initialize')setTimeout(()=>console.log(JSON.stringify({jsonrpc:'2.0',id:q.id,result:{protocolVersion:q.params.protocolVersion,capabilities:{tools:{}},serverInfo:{name:'delayed',version:'1'}}})),500);else if(q.method==='tools/list')console.log(JSON.stringify({jsonrpc:'2.0',id:q.id,result:{tools:[{name:'read',inputSchema:{type:'object',properties:{}}}]}}));});`);
+    const delayedSpec = { command: process.execPath, args: [delayed] };
+    await writeFile(delayedSource, JSON.stringify({ mcpServers: { delayed: delayedSpec } }));
+    const delayedResult = spawnSync("/usr/bin/expect", ["-c", `set timeout 10\nspawn $env(NODE_BINARY) $env(CLI) setup --source $env(DELAYED) --discovery-timeout-ms 100\nexpect "Connect to configured MCP servers"\nsend "yes\\r"\nexpect eof\nset r [wait]\nexit [lindex $r 3]\n`], { encoding: "utf8", timeout: 15000, env: { ...env, DELAYED: delayedSource } });
+    assert.notEqual(delayedResult.status, 0, delayedResult.stdout);
+    assert.match(delayedResult.stdout, /Discovery timed out for delayed after 100ms/);
+    assert.equal(await readFile(delayedSource, "utf8"), JSON.stringify({ mcpServers: { delayed: delayedSpec } }));
     if (process.env.KZ_TEST_DOCKER_CUTOVER === "1") {
       const dockerSource = join(dir, "mcp.json");
       await writeFile(dockerSource, one);

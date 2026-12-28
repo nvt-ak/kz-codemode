@@ -11,7 +11,10 @@ node dist/cli.js setup --source ~/.omp/agent/mcp.json
 ```
 
 The picker asks before connecting to upstream servers, lets you select exact
-capabilities per scope, and confirms a smoke probe and migration. Tool annotations
+capabilities per scope, and confirms a smoke probe and migration. Discovery has a
+120-second per-server default deadline; use `--discovery-timeout-ms MS` to override
+it (1–900000 ms) for slow-starting servers. This affects setup discovery only; it
+does not change gateway request timeouts or use upstream runtime timeout settings. Tool annotations
 are advisory; selected tools can have side effects. For automation, continue to
 supply explicit `--allow-read`, `--read-probe`, and
 `--acknowledge-closed-writers` options as described below.

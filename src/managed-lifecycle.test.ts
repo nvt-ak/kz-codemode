@@ -33,6 +33,16 @@ test("migration lock is released by the kernel when its owner dies", async () =>
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
+
+test("setup discovery timeout defaults to 120 seconds and validates overrides", () => {
+  assert.equal(parseSetupArguments([]).discoveryTimeoutMs, undefined);
+  assert.equal(parseSetupArguments(["--discovery-timeout-ms", "45000"]).discoveryTimeoutMs, 45_000);
+  assert.equal(parseSetupArguments(["--discovery-timeout-ms", "900000"]).discoveryTimeoutMs, 900_000);
+  for (const value of ["0", "-1", "1.5", "900001", "nope"]) {
+    assert.throws(() => parseSetupArguments(["--discovery-timeout-ms", value]));
+  }
+  assert.throws(() => parseSetupArguments(["--discovery-timeout-ms"]));
+});
 async function freePort() {
   const server = createServer(); server.listen(0, "127.0.0.1"); await once(server, "listening");
   const address = server.address(); assert(address && typeof address !== "string");

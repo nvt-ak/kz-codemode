@@ -132,7 +132,7 @@ async function main(args: string[]) {
   }
   if (args.length === 1 && (args[0] === "--help" || args[0] === "-h")) {
     console.log(
-      "Usage: kz-codemode auth login|status|logout (--config PATH --server NAME | --auth-config PATH --source PATH --scope JSON --server NAME [--project PATH]...) | setup [--dry-run] [--acknowledge-closed-writers] [--source PATH]... [--project PATH]... [--auth-config PATH] [--port PORT] [--allow-read SERVER:TOOL]... [--read-probe JSON]... | doctor | rollback | config validate --input PATH | config import --from codex|claude --input PATH | serve --config PATH",
+      "Usage: kz-codemode auth login|status|logout (--config PATH --server NAME | --auth-config PATH --source PATH --scope JSON --server NAME [--project PATH]...) | setup [--dry-run] [--acknowledge-closed-writers] [--source PATH]... [--project PATH]... [--auth-config PATH] [--port PORT] [--discovery-timeout-ms MS] [--allow-read SERVER:TOOL]... [--read-probe JSON]... | doctor | rollback | config validate --input PATH | config import --from codex|claude --input PATH | serve --config PATH",
     );
     return;
   }

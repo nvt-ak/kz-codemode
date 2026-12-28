@@ -63,6 +63,7 @@ export type SetupOptions = {
   sources?: string[];
   approvals: Approval[];
   port: number;
+  discoveryTimeoutMs?: number;
   dryRun: boolean;
   acknowledgeWriters: boolean;
   providerToken?: string;
@@ -174,6 +175,7 @@ export function parseSetupArguments(
         "--port",
         "--read-probe",
         "--auth-config",
+        "--discovery-timeout-ms",
       ].includes(key) ||
       !args[i + 1] ||
       args[i + 1].startsWith("--")
@@ -208,6 +210,13 @@ export function parseSetupArguments(
         tool: item.tool,
         arguments: item.arguments as Record<string, unknown>,
       });
+    }
+    if (key === "--discovery-timeout-ms") {
+      if (!/^\d+$/.test(value) || Number(value) < 1 || Number(value) > 900_000)
+        throw new ManagedError(
+          "--discovery-timeout-ms must be an integer from 1 to 900000",
+        );
+      result.discoveryTimeoutMs = Number(value);
     }
     if (key === "--port") {
       if (!/^\d+$/.test(value) || Number(value) < 1 || Number(value) > 65535)
@@ -251,7 +260,10 @@ async function makePlan(options: SetupOptions, authBindings: OAuthBinding[]) {
     options.projects,
     false,
     options.sources,
-    !options.dryRun && !options.approvals.length && !!process.stdin.isTTY && !!process.stdout.isTTY,
+    !options.dryRun &&
+      !options.approvals.length &&
+      !!process.stdin.isTTY &&
+      !!process.stdout.isTTY,
   );
   const enabledScopes = discovered.sources.flatMap((source) =>
     source.scopes
@@ -260,7 +272,9 @@ async function makePlan(options: SetupOptions, authBindings: OAuthBinding[]) {
   );
   if (options.port + enabledScopes.length - 1 > 65535)
     throw new Error("Not enough ports for managed provider scopes");
-  for (const spec of enabledScopes.flatMap(({ scope }) => Object.values(scope.servers)))
+  for (const spec of enabledScopes.flatMap(({ scope }) =>
+    Object.values(scope.servers),
+  ))
     if (spec.transport === "http") {
       const url = new URL(spec.url);
       const port = Number(url.port || (url.protocol === "https:" ? 443 : 80));
@@ -282,7 +296,11 @@ async function makePlan(options: SetupOptions, authBindings: OAuthBinding[]) {
       throw new ManagedError(
         "Supply at least one explicitly approved read capability with --allow-read SERVER:TOOL",
       );
-    interactive = await pickScopes(enabledScopes, authBindings);
+    interactive = await pickScopes(
+      enabledScopes,
+      authBindings,
+      options.discoveryTimeoutMs,
+    );
   }
   if (!Object.keys(discovered.servers).length && !options.dryRun)
     throw new Error("No enabled upstream servers found");
@@ -324,16 +342,18 @@ async function makePlan(options: SetupOptions, authBindings: OAuthBinding[]) {
   }
   const endpoints = new Map<Source["scopes"][number], ScopePlan>();
   for (const [index, { source, scope }] of enabledScopes.entries()) {
-    const scopeAllow = interactive?.get(scope)?.approvals ?? allow.filter((item) =>
-      Object.hasOwn(scope.servers, item.server),
-    );
-    const readProbe = interactive?.get(scope)?.probe ?? options.readProbes.find(
-      (probe) =>
-        Object.hasOwn(scope.servers, probe.server) &&
-        scopeAllow.some(
-          (item) => item.server === probe.server && item.tool === probe.tool,
-        ),
-    );
+    const scopeAllow =
+      interactive?.get(scope)?.approvals ??
+      allow.filter((item) => Object.hasOwn(scope.servers, item.server));
+    const readProbe =
+      interactive?.get(scope)?.probe ??
+      options.readProbes.find(
+        (probe) =>
+          Object.hasOwn(scope.servers, probe.server) &&
+          scopeAllow.some(
+            (item) => item.server === probe.server && item.tool === probe.tool,
+          ),
+      );
     if (!options.dryRun && !readProbe)
       throw new ManagedError(
         "No approved --read-probe for a provider scope; provider files unchanged",
@@ -800,7 +820,10 @@ export async function setup(
         options.projects,
         true,
         options.sources,
-        !options.dryRun && !options.approvals.length && !!process.stdin.isTTY && !!process.stdout.isTTY,
+        !options.dryRun &&
+          !options.approvals.length &&
+          !!process.stdin.isTTY &&
+          !!process.stdout.isTTY,
       ),
       options.dir,
     );
