@@ -2,6 +2,97 @@
 
 A minimal single-user local MCP gateway. It connects configured stdio or Streamable HTTP upstreams and offers a discovery interface, a native tool proxy, and an opt-in gated `execute` tool that runs agent JavaScript in a hardened one-shot QuickJS container. This is not a production security boundary: there is no authentication, multitenancy, persistence, or remote deployment support, and any local process able to connect can call tools. Only connect trusted upstreams and clients. See [security model](docs/security-model.md) for the exact supported profile and residual risks.
 
+## Managed setup
+
+Managed setup discovers supported OMP, Claude, and Codex MCP configurations and
+explicit project `.mcp.json` files, then migrates enabled entries to a local
+managed gateway. It preserves disabled entries and unrelated configuration.
+Each provider/project scope receives its own gateway and credential. Stop MCP
+clients and other configuration writers before running migration or rollback.
+
+Prerequisites: Node 22 or later, a working Docker daemon, and a host matching the
+approved sandbox isolation profile. The native `fs-ext` dependency needs a C++
+build toolchain and must be built for the Node version and architecture running
+setup; after changing Node ABI, rebuild dependencies and reinstall the managed
+runtime. The native lock has been verified on macOS arm64 with Node 22; other
+platforms require their own verification.
+
+```sh
+kz-codemode setup --dry-run --project /path/to/project
+kz-codemode setup --acknowledge-closed-writers --project /path/to/project \
+  --allow-read server:read_tool \
+  --read-probe '{"server":"server","tool":"read_tool","arguments":{}}'
+kz-codemode doctor
+kz-codemode rollback
+```
+
+The current directory is discovered automatically. Repeat `--project` for additional
+projects, `--allow-read` for each approved tool, and `--read-probe` for each scope.
+Each scope needs an approved read-only probe with safe arguments; the probe invokes
+the upstream. The acknowledgment confirms that providers and editors are closed;
+it cannot enforce that condition. Without explicit approvals, an interactive terminal can
+prompt for them. `--port` selects the first local port (default 20219); each
+scope uses a successive port. Dry-run does not start upstreams or change files.
+`doctor` checks migration and gateway readiness. `rollback` restores backed-up
+originals when the managed files have not changed; reconnect MCP clients after
+migration or rollback. The private managed directory contains backups and
+credentials; do not share it.
+
+Managed operations coordinate with a private advisory lock and check provider
+contents immediately before replacement. Detected external edits are preserved
+as conflicts. A writer that ignores the lock can still write between the final
+check and rename: the filesystem does not provide a portable atomic
+compare-and-replace operation. The lock does not protect noncooperating writers.
+
+## OAuth for managed upstreams
+
+Create an operator-authored YAML mapping, without credentials. `source` is the
+realpath of a discovered provider file; `scope` is the exact JSON path to its
+server map (for a top-level OMP/Claude file, `[mcpServers]`). The resource must
+match the existing HTTP upstream URL. List each separately hosted authorization
+server origin explicitly in `trustedOrigins`; only the resource origin and those
+origins are allowed for SDK discovery, registration and token requests. Remote
+origins must use HTTPS; loopback HTTP is allowed for explicit local fixtures.
+Redirects are rejected, and DNS resolution is not pinned. Changing the trust list
+creates a separate credential-store identity and requires login again.
+OAuth cannot be combined with a static
+`Authorization` header. Unsupported provider-native auth fields are rejected.
+
+```yaml
+version: 1
+upstreams:
+  - source: /absolute/real/path/to/mcp.json
+    scope: [mcpServers]
+    server: example
+    resource: https://example.com/mcp
+    profile: example-user
+    trustedOrigins: [https://login.example.com]
+```
+
+Authenticate before setup; use the same source, scope and server selector for
+`status` and `logout`. For project sources, repeat `--project /path/to/project`
+with both auth and setup commands. The selector scope is a JSON array.
+
+```sh
+kz-codemode auth login --auth-config ./auth.yaml --source /absolute/real/path/to/mcp.json --scope '["mcpServers"]' --server example
+kz-codemode auth status --auth-config ./auth.yaml --source /absolute/real/path/to/mcp.json --scope '["mcpServers"]' --server example
+kz-codemode setup --dry-run --auth-config ./auth.yaml
+kz-codemode setup --auth-config ./auth.yaml --acknowledge-closed-writers --allow-read example:read_tool --read-probe '{"server":"example","tool":"read_tool","arguments":{}}'
+```
+
+The same selector works after migration and rollback. Setup retains the validated
+nonsecret mapping in its private mutable managed directory; modifying the mapping
+or migrated provider file causes validation to fail closed.
+
+Replace `login` with `logout` to revoke locally stored credentials. The SDK
+supports authorization-code with PKCE, metadata discovery, dynamic client
+registration and refresh-token grants. Browser authorization occurs only for
+explicit login. Credentials are stored privately in `~/.kz-codemode/oauth`,
+outside installed releases; the gateway configuration holds references, not
+tokens. The local provider-to-gateway bearer is separate from upstream OAuth.
+No OS Keychain integration, provider-cache import or live vendor consent has
+been verified.
+
 ## Start
 
 Requires Node 22 and pnpm. Install with `corepack pnpm install`, build with `corepack pnpm build`, test with `corepack pnpm test`.

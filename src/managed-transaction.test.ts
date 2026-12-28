@@ -1,0 +1,379 @@
+import { test } from "node:test";
+import { execFileSync, spawnSync } from "node:child_process";
+import assert from "node:assert/strict";
+import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { applyMigration, rollbackMigration, withMigrationLock } from "./managed-transaction.js";
+import { doctor, parseSetupArguments, rollback, setup } from "./managed-setup.js";
+import type { SetupOptions } from "./managed-setup.js";
+import type { Config } from "./config.js";
+
+test("cutover and rollback preserve edits observed immediately before replacement", async () => {
+  const root = await mkdtemp(join(tmpdir(), "managed-last-check-"));
+  try {
+    const dir = join(root, "state"), file = join(root, "provider");
+    await mkdir(dir); await writeFile(file, "original");
+    await assert.rejects(withMigrationLock(dir, () => applyMigration(dir, [{ path: file, original: "original", replacement: "managed", mode: 0o600 }], undefined, async () => { await writeFile(file, "cutover edit"); })), /rollback requires attention/);
+    assert.equal(await readFile(file, "utf8"), "cutover edit");
+    await rm(dir, { recursive: true }); await mkdir(dir); await writeFile(file, "original");
+    await withMigrationLock(dir, () => applyMigration(dir, [{ path: file, original: "original", replacement: "managed", mode: 0o600 }]));
+    await assert.rejects(withMigrationLock(dir, () => rollbackMigration(dir, async () => { await writeFile(file, "rollback edit"); })), /Rollback conflict/);
+    assert.equal(await readFile(file, "utf8"), "rollback edit");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("rollback restores provider when runtime metadata is absent", async () => {
+  const root = await mkdtemp(join(tmpdir(), "managed-rollback-no-runtime-"));
+  try {
+    const dir = join(root, "state"), file = join(root, "provider");
+    await mkdir(dir); await writeFile(file, "original");
+    await withMigrationLock(dir, () => applyMigration(dir, [{ path: file, original: "original", replacement: "managed", mode: 0o600 }]));
+    await rollback(dir);
+    assert.equal(await readFile(file, "utf8"), "original");
+    await rollback(dir);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("doctor reports provider drift before checking runtime health", async () => {
+  const root = await mkdtemp(join(tmpdir(), "managed-doctor-drift-"));
+  try {
+    const dir = join(root, "state"), file = join(root, "provider");
+    await mkdir(dir); await writeFile(file, "original");
+    await withMigrationLock(dir, () => applyMigration(dir, [{ path: file, original: "original", replacement: "managed", mode: 0o600 }]));
+    await writeFile(file, "user edit");
+    await assert.rejects(doctor(dir), /Managed provider was edited/);
+    assert.equal(await readFile(file, "utf8"), "user edit");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("journaled migration restores exact originals and rejects edits", async () => {
+  const root = await mkdtemp(join(tmpdir(), "managed-transaction-"));
+  try {
+    const dir = join(root, "state"), file = join(root, "provider.json");
+    await mkdir(dir); await writeFile(file, "original", { mode: 0o640 });
+    await withMigrationLock(dir, () => applyMigration(dir, [{ path: file, original: "original", replacement: "managed", mode: 0o640 }]));
+    assert.equal(await readFile(file, "utf8"), "managed");
+    assert.equal((await stat(file)).mode & 0o777, 0o600);
+    await writeFile(file, "user edit");
+    await assert.rejects(withMigrationLock(dir, () => rollbackMigration(dir)), /Rollback conflict/);
+    assert.equal(await readFile(file, "utf8"), "user edit");
+    await writeFile(file, "managed");
+    await withMigrationLock(dir, () => rollbackMigration(dir));
+    assert.equal(await readFile(file, "utf8"), "original");
+    assert.equal((await stat(file)).mode & 0o777, 0o640);
+    await withMigrationLock(dir, () => rollbackMigration(dir));
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("interrupted journal restores already-written files", async () => {
+  const root = await mkdtemp(join(tmpdir(), "managed-crash-"));
+  try {
+    const dir = join(root, "state"), first = join(root, "first"), second = join(root, "second");
+    await mkdir(dir); await mkdir(join(dir, "backups"));
+    await writeFile(first, "managed"); await writeFile(second, "old-two");
+    const hash = (text: string) => createHash("sha256").update(text).digest("hex");
+    const backup1 = join(dir, "backups/0.bak"), backup2 = join(dir, "backups/1.bak");
+    await writeFile(backup1, "old-one"); await writeFile(backup2, "old-two");
+    await writeFile(join(dir, "manifest.json"), JSON.stringify({ version: 1, state: "preparing", entries: [
+      { path: first, backup: backup1, before: hash("old-one"), after: hash("managed"), mode: 0o600, intent: true },
+      { path: second, backup: backup2, before: hash("old-two"), after: hash("managed"), mode: 0o600 },
+    ] }));
+    await withMigrationLock(dir, () => rollbackMigration(dir));
+    assert.equal(await readFile(first, "utf8"), "old-one");
+    assert.equal(await readFile(second, "utf8"), "old-two");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("mid-migration edit preserves user edit and restores owned replacement", async () => {
+  const root = await mkdtemp(join(tmpdir(), "managed-midflight-"));
+  try {
+    const dir = join(root, "state"), first = join(root, "first"), second = join(root, "second");
+    await mkdir(dir); await writeFile(first, "first"); await writeFile(second, "second");
+    await assert.rejects(withMigrationLock(dir, () => applyMigration(dir, [
+      { path: first, original: "first", replacement: "managed-first", mode: 0o600 },
+      { path: second, original: "second", replacement: "managed-second", mode: 0o600 },
+    ], async (index) => { if (index === 0) await writeFile(second, "user edit"); })), /Concurrent edit/);
+    assert.equal(await readFile(first, "utf8"), "first");
+    assert.equal(await readFile(second, "utf8"), "user edit");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("concurrent provider changes prevent any migration writes", async () => {
+  const root = await mkdtemp(join(tmpdir(), "managed-concurrent-"));
+  try {
+    const dir = join(root, "state"), first = join(root, "first"), second = join(root, "second");
+    await mkdir(dir);
+    await writeFile(first, "first"); await writeFile(second, "edited");
+    await assert.rejects(withMigrationLock(dir, () => applyMigration(dir, [
+      { path: first, original: "first", replacement: "changed", mode: 0o600 },
+      { path: second, original: "second", replacement: "changed", mode: 0o600 },
+    ])), /Concurrent edit/);
+    assert.equal(await readFile(first, "utf8"), "first");
+    assert.equal(await readFile(second, "utf8"), "edited");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("setup dry run is read-only and failed runtime leaves sources intact", async () => {
+  const home = await mkdtemp(join(tmpdir(), "managed-setup-test-"));
+  try {
+    await mkdir(join(home, ".omp/agent"), { recursive: true });
+    const path = join(home, ".omp/agent/mcp.json");
+    const original = JSON.stringify({ unrelated: 1, mcpServers: { a: { command: "node", args: ["fixture"], env: { TOKEN: "secret" } } } });
+    await writeFile(path, original);
+    const dry = parseSetupArguments(["--dry-run", "--allow-read", "a:read"], home);
+    let started = false;
+    const seam = { prepare: async () => { started = true; throw new Error("gate failed"); }, stop: async () => {} };
+    await setup(dry, seam);
+    assert.equal(started, false);
+    assert.equal(await readFile(path, "utf8"), original);
+    const live = parseSetupArguments(["--acknowledge-closed-writers", "--allow-read", "a:read", "--read-probe", '{"server":"a","tool":"read","arguments":{}}'], home);
+    await assert.rejects(setup(live, seam), /gate failed/);
+    assert.equal(started, true);
+    assert.equal(await readFile(path, "utf8"), original);
+  } finally { await rm(home, { recursive: true, force: true }); }
+});
+
+test("setup migrates only after successful runtime verification", async () => {
+  const home = await mkdtemp(join(tmpdir(), "managed-success-"));
+  try {
+    await mkdir(join(home, ".omp/agent"), { recursive: true });
+    const path = join(home, ".omp/agent/mcp.json");
+    const original = JSON.stringify({ unrelated: 4, mcpServers: { a: { enabled: true, command: "node", env: { TOKEN: "secret" } }, disabled: { enabled: false, command: "unused", custom: "preserved" } } });
+    await writeFile(path, original);
+    const options = parseSetupArguments(["--acknowledge-closed-writers", "--allow-read", "a:read", "--read-probe", '{"server":"a","tool":"read","arguments":{}}'], home);
+    const seam = { prepare: async () => ({ version: 1 as const, image: "fixture", imageId: "fixture", port: 20219, pid: 1, token: "fixture" }), stop: async () => {} };
+    await setup(options, seam);
+    const migrated = JSON.parse(await readFile(path, "utf8"));
+    assert.equal(migrated.unrelated, 4);
+    assert.equal(migrated.mcpServers["kz-codemode"].url, "http://127.0.0.1:20219/mcp");
+    assert.equal(migrated.mcpServers.a, undefined);
+    assert.deepEqual(migrated.mcpServers.disabled, { enabled: false, command: "unused", custom: "preserved" });
+    assert.equal(await readFile(join(options.dir, "backups/0.bak"), "utf8"), original);
+    assert.equal((await stat(join(options.dir, "backups/0.bak"))).mode & 0o777, 0o600);
+    assert.equal((await stat(options.dir)).mode & 0o777, 0o700);
+    await withMigrationLock(options.dir, () => rollbackMigration(options.dir));
+    assert.equal(await readFile(path, "utf8"), original);
+  } finally { await rm(home, { recursive: true, force: true }); }
+});
+
+test("second provider write failure restores the first and releases prepared runtimes", async () => {
+  const home = await mkdtemp(join(tmpdir(), "managed-write-failure-"));
+  try {
+    await mkdir(join(home, ".omp/agent"), { recursive: true });
+    const first = join(home, ".omp/agent/mcp.json"), second = join(home, ".claude.json");
+    const a = JSON.stringify({ mcpServers: { a: { command: "node" } }, unrelated: 1 });
+    const b = JSON.stringify({ mcpServers: { b: { command: "node" } }, unrelated: 2 });
+    await writeFile(first, a); await writeFile(second, b);
+    const options = parseSetupArguments(["--acknowledge-closed-writers", "--allow-read", "a:read", "--allow-read", "b:read", "--read-probe", '{"server":"a","tool":"read","arguments":{}}', "--read-probe", '{"server":"b","tool":"read","arguments":{}}'], home);
+    let prepared = 0, stopped = 0;
+    const seam = {
+      prepare: async (_config: unknown, scope: SetupOptions) => { prepared++; return { version: 1 as const, image: "fixture", imageId: "fixture", port: scope.port, pid: prepared, token: `fixture-${prepared}` }; },
+      stop: async () => { stopped++; },
+      beforeCompare: async (index: number) => { if (index === 1) throw Object.assign(new Error("injected write failure"), { code: "EIO" }); },
+    };
+    await assert.rejects(setup(options, seam), /injected write failure/);
+    assert.equal(await readFile(first, "utf8"), a);
+    assert.equal(await readFile(second, "utf8"), b);
+    const manifest = JSON.parse(await readFile(join(options.dir, "manifest.json"), "utf8"));
+    assert.equal(manifest.state, "rolled-back");
+    assert.equal(stopped, prepared);
+    await rollback(options.dir);
+    assert.equal(await readFile(first, "utf8"), a);
+    assert.equal(await readFile(second, "utf8"), b);
+  } finally { await rm(home, { recursive: true, force: true }); }
+});
+
+test("missing scope probe and writer acknowledgment leave providers unchanged", async () => {
+  const home = await mkdtemp(join(tmpdir(), "managed-probes-"));
+  try {
+    await mkdir(join(home, ".omp/agent"), { recursive: true });
+    const first = join(home, ".omp/agent/mcp.json"), second = join(home, ".claude.json");
+    const a = JSON.stringify({ mcpServers: { a: { command: "node" } } });
+    const b = JSON.stringify({ mcpServers: { b: { command: "node" } } });
+    await writeFile(first, a); await writeFile(second, b);
+    const args = ["--allow-read", "a:read", "--read-probe", '{"server":"a","tool":"read","arguments":{}}'];
+    const seam = { prepare: async () => { throw new Error("unexpected spawn"); }, stop: async () => {} };
+    await assert.rejects(setup(parseSetupArguments(args, home), seam), /acknowledge-closed-writers/);
+    await assert.rejects(setup(parseSetupArguments(["--acknowledge-closed-writers", ...args], home), seam), /No approved --read-probe/);
+    assert.equal(await readFile(first, "utf8"), a); assert.equal(await readFile(second, "utf8"), b);
+  } finally { await rm(home, { recursive: true, force: true }); }
+});
+
+test("rerun preserves migrated config and reuses lifecycle seam", async () => {
+  const home = await mkdtemp(join(tmpdir(), "managed-rerun-"));
+  try {
+    await mkdir(join(home, ".omp/agent"), { recursive: true });
+    const path = join(home, ".omp/agent/mcp.json");
+    await writeFile(path, JSON.stringify({ mcpServers: { a: { command: "node" } } }));
+    const options = parseSetupArguments(["--acknowledge-closed-writers", "--allow-read", "a:read", "--read-probe", '{"server":"a","tool":"read","arguments":{}}'], home);
+    let prepares = 0, ensures = 0, checks = 0;
+    const seam = { prepare: async () => { prepares++; return { version: 1 as const, image: "fixture", imageId: "fixture", port: 20219, pid: 1, token: "fixture" }; }, stop: async () => {}, ensure: async () => { ensures++; }, check: async () => { checks++; } };
+    await setup(options, seam);
+    const migrated = await readFile(path, "utf8");
+    await setup(options, seam);
+    assert.equal(await readFile(path, "utf8"), migrated);
+    assert.equal(prepares, 1); assert.equal(ensures, 1); assert.equal(checks, 2);
+    const claude = join(home, ".claude.json");
+    const added = JSON.stringify({ mcpServers: { b: { command: "node" } } });
+    await writeFile(claude, added);
+    await assert.rejects(setup(options, seam), /New upstream configurations require explicit migration planning/);
+    assert.equal(await readFile(path, "utf8"), migrated);
+    assert.equal(await readFile(claude, "utf8"), added);
+    assert.equal(prepares, 1);
+  } finally { await rm(home, { recursive: true, force: true }); }
+});
+
+test("rollback permits a subsequent fresh migration", async () => {
+  const home = await mkdtemp(join(tmpdir(), "managed-again-"));
+  try {
+    await mkdir(join(home, ".omp/agent"), { recursive: true });
+    const path = join(home, ".omp/agent/mcp.json");
+    const original = JSON.stringify({ mcpServers: { a: { command: "node" } } });
+    await writeFile(path, original);
+    const options = parseSetupArguments(["--acknowledge-closed-writers", "--allow-read", "a:read", "--read-probe", '{"server":"a","tool":"read","arguments":{}}'], home);
+    let started = 0;
+    const seam = { prepare: async () => {
+      started++;
+      const runtime = { version: 1 as const, image: "fixture", imageId: "fixture", port: 49021, pid: 1, token: "fixture" };
+      await writeFile(join(options.dir, "runtime.json"), JSON.stringify(runtime), { mode: 0o600 });
+      return runtime;
+    }, stop: async () => {} };
+    await setup(options, seam);
+    await withMigrationLock(options.dir, () => rollbackMigration(options.dir));
+    assert.equal(await readFile(path, "utf8"), original);
+    await setup(options, seam);
+    assert.equal(started, 2);
+    assert.equal(JSON.parse(await readFile(path, "utf8")).mcpServers["kz-codemode"].url, "http://127.0.0.1:20219/mcp");
+  } finally { await rm(home, { recursive: true, force: true }); }
+});
+
+test("multiple provider scopes get separate runtimes and credentials", async () => {
+  const home = await mkdtemp(join(tmpdir(), "managed-scope-"));
+  try {
+    await mkdir(join(home, ".omp/agent"), { recursive: true });
+    const omp = join(home, ".omp/agent/mcp.json"), claude = join(home, ".claude.json");
+    await writeFile(omp, JSON.stringify({ mcpServers: { a: { command: "node" } } }));
+    await writeFile(claude, JSON.stringify({ projects: { "/one": { mcpServers: { b: { command: "node" } } } } }));
+    const groups: { servers: string[]; allow: string[]; port: number; provider?: string; control?: string }[] = [];
+    const seam = { prepare: async (config: Config, options: SetupOptions) => {
+      groups.push({ servers: Object.keys(config.servers), allow: config.policy.allow.map(item => `${item.server}:${item.tool}`), port: options.port, provider: options.providerToken, control: options.controlToken });
+      return { version: 1 as const, image: "fixture", imageId: "fixture", port: options.port, pid: 1, token: options.controlToken! };
+    }, stop: async () => {} };
+    await setup(parseSetupArguments(["--acknowledge-closed-writers", "--allow-read", "a:read", "--allow-read", "b:read", "--read-probe", '{"server":"a","tool":"read","arguments":{}}', "--read-probe", '{"server":"b","tool":"read","arguments":{}}'], home), seam);
+    assert.deepEqual(groups.map(g => g.servers), [["a"], ["b"]]);
+    assert.deepEqual(groups.map(g => g.allow), [["a:read"], ["b:read"]]);
+    assert.notEqual(groups[0].provider, groups[1].provider);
+    assert.notEqual(groups[0].provider, groups[0].control);
+    assert.notEqual(groups[0].control, groups[1].control);
+    const first = JSON.parse(await readFile(omp, "utf8")).mcpServers["kz-codemode"];
+    const second = JSON.parse(await readFile(claude, "utf8")).projects["/one"].mcpServers["kz-codemode"];
+    assert.equal(first.url, `http://127.0.0.1:${groups[0].port}/mcp`);
+    assert.equal(second.url, `http://127.0.0.1:${groups[1].port}/mcp`);
+    assert.equal(first.headers.Authorization, `Bearer ${groups[0].provider}`);
+    assert.equal(second.headers.Authorization, `Bearer ${groups[1].provider}`);
+  } finally { await rm(home, { recursive: true, force: true }); }
+});
+
+test("setup revokes and cleans a partially prepared scope", async () => {
+  const home = await mkdtemp(join(tmpdir(), "managed-partial-"));
+  try {
+    await mkdir(join(home, ".omp/agent"), { recursive: true });
+    const source = join(home, ".omp/agent/mcp.json");
+    const original = JSON.stringify({ mcpServers: { a: { command: "node" } } });
+    await writeFile(source, original);
+    const options = parseSetupArguments(["--acknowledge-closed-writers", "--allow-read", "a:read", "--read-probe", '{"server":"a","tool":"read","arguments":{}}'], home);
+    let stopped = false;
+    const seam = { prepare: async (_config: Config, scope: SetupOptions) => {
+      await writeFile(join(scope.dir, "desired.json"), JSON.stringify({ version: 1, port: scope.port, token: scope.controlToken, generation: "fixture" }));
+      throw new Error("injected prepare failure");
+    }, stop: async () => { stopped = true; } };
+    await assert.rejects(setup(options, seam), /injected prepare failure/);
+    assert.equal(stopped, true);
+    assert.equal(await readFile(source, "utf8"), original);
+    await assert.rejects(readFile(join(options.dir, "preparation.json")), { code: "ENOENT" });
+  } finally { await rm(home, { recursive: true, force: true }); }
+});
+
+test("managed child refuses a revoked generation before registering", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "managed-revoked-"));
+  try {
+    await writeFile(join(dir, "desired.json"), JSON.stringify({ version: 1, generation: "new-generation", token: "control", port: 20219 }));
+    const child = spawnSync(process.execPath, [join(process.cwd(), "dist/cli.js"), "managed-serve", "--runtime", dir], { input: "revoked-generation\n", encoding: "utf8" });
+    assert.notEqual(child.status, 0);
+    await assert.rejects(readFile(join(dir, "runtime.json")), { code: "ENOENT" });
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test("scope allocation rejects an upstream pointing to a later managed port", async () => {
+  const home = await mkdtemp(join(tmpdir(), "managed-cycle-"));
+  try {
+    await mkdir(join(home, ".omp/agent"), { recursive: true });
+    const omp = join(home, ".omp/agent/mcp.json"), claude = join(home, ".claude.json");
+    const original = JSON.stringify({ mcpServers: { a: { type: "http", url: "http://127.0.0.1:20220/mcp" } } });
+    await writeFile(omp, original);
+    await writeFile(claude, JSON.stringify({ projects: { "/one": { mcpServers: { b: { command: "node" } } } } }));
+    let started = false;
+    const seam = { prepare: async () => { started = true; throw new Error("unexpected"); }, stop: async () => {} };
+    const options = parseSetupArguments(["--acknowledge-closed-writers", "--allow-read", "a:read", "--read-probe", '{"server":"a","tool":"read","arguments":{}}'], home);
+    await assert.rejects(setup(options, seam), /Upstream points to the managed gateway listener/);
+    assert.equal(started, false);
+    assert.equal(await readFile(omp, "utf8"), original);
+  } finally { await rm(home, { recursive: true, force: true }); }
+});
+
+test("post-cutover check failure restores original provider", async () => {
+  const home = await mkdtemp(join(tmpdir(), "managed-postcheck-"));
+  try {
+    await mkdir(join(home, ".omp/agent"), { recursive: true });
+    const path = join(home, ".omp/agent/mcp.json");
+    const original = JSON.stringify({ mcpServers: { a: { command: "node" } } });
+    await writeFile(path, original);
+    const options = parseSetupArguments(["--acknowledge-closed-writers", "--allow-read", "a:read", "--read-probe", '{"server":"a","tool":"read","arguments":{}}'], home);
+    let stopped = 0;
+    const seam = { prepare: async () => ({ version: 1 as const, image: "fixture", imageId: "fixture", port: 20219, pid: 1, token: "fixture" }), stop: async () => { stopped++; }, check: async () => { throw new Error("health failed"); } };
+    await assert.rejects(setup(options, seam), /health failed/);
+    assert.equal(stopped, 1);
+    assert.equal(await readFile(path, "utf8"), original);
+  } finally { await rm(home, { recursive: true, force: true }); }
+});
+
+test("interactive setup approval uses a real terminal and cancellation leaves configuration intact", async () => {
+  const home = await mkdtemp(join(tmpdir(), "managed-pty-"));
+  try {
+    await mkdir(join(home, ".omp/agent"), { recursive: true });
+    const source = join(home, ".omp/agent/mcp.json");
+    const original = JSON.stringify({ mcpServers: { a: { command: "node" } } });
+    await writeFile(source, original);
+    const script = `set timeout 10\nspawn $env(NODE_BINARY) $env(CLI_PATH) setup\nexpect "Approve one exact read-only capability"\nsend "\\r"\nexpect eof\nset result [wait]\nexit [lindex $result 3]\n`;
+    const result = spawnSync("/usr/bin/expect", ["-c", script], { encoding: "utf8", env: { ...process.env, HOME: home, XDG_CONFIG_HOME: join(home, "config"), NODE_BINARY: process.execPath, CLI_PATH: join(process.cwd(), "dist/cli.js") } });
+    assert.match(result.stdout, /Approve one exact read-only capability/, result.stderr);
+    assert.notEqual(result.status, 0, result.stdout);
+    assert.equal(await readFile(source, "utf8"), original);
+  } finally { await rm(home, { recursive: true, force: true }); }
+});
+
+test("CLI setup dry run does not execute upstream or mutate temporary HOME", async () => {
+  const home = await mkdtemp(join(tmpdir(), "managed-cli-"));
+  try {
+    await mkdir(join(home, ".omp/agent"), { recursive: true });
+    const source = join(home, ".omp/agent/mcp.json");
+    const original = JSON.stringify({ mcpServers: { a: { command: "/nonexistent/upstream" } } });
+    await writeFile(source, original);
+    const cli = spawnSync(process.execPath, [join(process.cwd(), "dist/cli.js"), "setup", "--dry-run", "--allow-read", "a:read"], { encoding: "utf8", env: { ...process.env, HOME: home, XDG_CONFIG_HOME: join(home, "config") } });
+    assert.equal(cli.status, 0, cli.stderr);
+    assert.match(cli.stdout, /no changes made/);
+    assert.equal(await readFile(source, "utf8"), original);
+    const real = spawnSync(process.execPath, [join(process.cwd(), "dist/cli.js"), "setup", "--acknowledge-closed-writers", "--allow-read", "a:read", "--read-probe", '{"server":"a","tool":"read","arguments":{}}'], { encoding: "utf8", env: { ...process.env, HOME: home, XDG_CONFIG_HOME: join(home, "config"), PATH: "/nonexistent" } });
+    assert.notEqual(real.status, 0);
+    assert.match(real.stderr, /Docker executable unavailable/);
+    execFileSync("chmod", ["-R", "u+w", home]);
+    assert.equal(await readFile(source, "utf8"), original);
+  } finally { await rm(home, { recursive: true, force: true }); }
+});
+
+test("setup arguments reject unknown flags and missing explicit approval", async () => {
+  assert.throws(() => parseSetupArguments(["--wat"]), /Invalid setup option/);
+  assert.throws(() => parseSetupArguments(["--allow-read", "*:*" ]), /without wildcards/);
+});
