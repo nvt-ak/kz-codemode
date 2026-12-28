@@ -1,5 +1,10 @@
 import { createServer } from "node:http";
 import { randomUUID, createHash } from "node:crypto";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { OAuthStore } from "./oauth.js";
+import { oauthDefaultDirectory } from "./oauth-store-path.js";
+import { gatewayOAuth } from "./oauth-gateway.js";
 import {
   Client,
   StreamableHTTPClientTransport,
@@ -66,6 +71,12 @@ const publicName = (server: string, tool: string) =>
     .digest("hex")}`;
 
 export type GatewayOptions = Readonly<{
+  /** Managed listeners expose only search and execute. */
+  managed?: boolean;
+  /** Private OAuth credential directory; required for managed runtimes, derived from the managed directory. */
+  oauthDirectory?: string;
+  managedToken?: string;
+  managedControl?: Readonly<{ token: string; shutdown: () => void }>;
   /** @internal Uses the runner's existing deterministic test seam. */
   executionDependencies?: ExecutionDependencies;
   sandbox?: Readonly<{
@@ -150,6 +161,8 @@ export async function startGateway(
       executeGate = { approved: false, reason: gateResult.reason };
     }
   }
+  if (options?.managed && !executeGate.approved)
+    throw new Error("Managed gateway requires an approved sandbox");
   const downstream = new Set<Server>();
   let entries = new Map<string, Entry>();
   let refreshing = false;
@@ -209,6 +222,9 @@ export async function startGateway(
           throw new Error("Gateway self-connection is not allowed");
       } else if (/(^|[\\/])kz-codemode(?:\.js)?$/.test(spec.command))
         throw new Error("Gateway self-connection is not allowed");
+      const oauth = spec.transport === "http" && spec.oauth
+        ? await gatewayOAuth(await OAuthStore.open(options?.oauthDirectory ?? oauthDefaultDirectory(), spec.url, spec.oauth.scope, spec.oauth.profile, spec.oauth.trustedOrigins), spec.url, { trustedOrigins: spec.oauth.trustedOrigins })
+        : undefined;
       const client = new Client({ name: "kz-codemode", version: "0.1.0" });
       clients.push(client);
       const transport =
@@ -221,6 +237,7 @@ export async function startGateway(
             })
           : new StreamableHTTPClientTransport(new URL(spec.url), {
               requestInit: { headers: spec.headers },
+              ...(oauth ?? {}),
             });
       await client.connect(transport);
       sources.push({
@@ -272,8 +289,26 @@ export async function startGateway(
   const http = createServer(async (req, res) => {
     if (!validateHost(req, res) || !validateOrigin(req, res)) return;
     const url = new URL(req.url ?? "/", "http://localhost");
+    if ((url.pathname === "/_managed/shutdown" || url.pathname === "/_managed/health") && options?.managedControl) {
+      if (req.headers.authorization !== `Bearer ${options.managedControl.token}` ||
+          (url.pathname === "/_managed/shutdown" ? req.method !== "POST" : req.method !== "GET")) {
+        res.writeHead(403).end();
+        return;
+      }
+      res.writeHead(204).end();
+      if (url.pathname === "/_managed/shutdown") options.managedControl.shutdown();
+      return;
+    }
     if (url.pathname !== "/mcp") {
       res.writeHead(404).end();
+      return;
+    }
+    if (options?.managedToken && req.headers.authorization !== `Bearer ${options.managedToken}`) {
+      res.writeHead(401).end();
+      return;
+    }
+    if (options?.managed && url.searchParams.getAll("codemode").includes("false")) {
+      res.writeHead(403).end();
       return;
     }
     const mode =
@@ -311,11 +346,13 @@ export async function startGateway(
                   description: "Search available upstream tools",
                   inputSchema: {
                     type: "object" as const,
-                    properties: { query: { type: "string" } },
-                    required: ["query"],
+                    properties: options?.managed
+                      ? { query: { type: "string" }, server: { type: "string" }, tool: { type: "string" } }
+                      : { query: { type: "string" } },
+                    ...(options?.managed ? {} : { required: ["query"] }),
                   },
                 },
-                {
+                ...(!options?.managed ? [{
                   name: "describe",
                   description: "Describe one upstream tool",
                   inputSchema: {
@@ -323,7 +360,7 @@ export async function startGateway(
                     properties: { name: { type: "string" } },
                     required: ["name"],
                   },
-                },
+                }] : []),
                 ...(executeGate.approved
                   ? [EXECUTE_TOOL_DEFINITION as unknown as Tool]
                   : []),
@@ -363,6 +400,22 @@ export async function startGateway(
             throw new Error("Upstream tool call failed");
           }
         }
+        if (options?.managed && name === "search") {
+          const exact = typeof args?.server === "string" && typeof args?.tool === "string";
+          if (!exact && typeof args?.query !== "string") throw new Error("Provide query or server and tool");
+          const query = typeof args?.query === "string" ? args.query.toLowerCase() : "";
+          const result = [...entries.values()].filter((entry) => exact
+            ? entry.server === args?.server && entry.original.name === args?.tool
+            : `${entry.server} ${entry.original.name} ${entry.original.description ?? ""}`.toLowerCase().includes(query)
+          ).slice(0, 100).map((entry) => ({
+            server: entry.server, originalName: entry.original.name,
+            toolRef: { server: entry.server, tool: entry.original.name },
+            description: entry.original.description,
+            ...(exact ? { inputSchema: entry.original.inputSchema, outputSchema: entry.original.outputSchema } : {}),
+            permission: decision(entry),
+          }));
+          return { content: [{ type: "text", text: JSON.stringify(result) }] };
+        }
         if (name === "search" && typeof args?.query === "string") {
           const query = args.query.toLowerCase();
           const result = [...entries.values()]
@@ -381,7 +434,7 @@ export async function startGateway(
             }));
           return { content: [{ type: "text", text: JSON.stringify(result) }] };
         }
-        if (name === "describe" && typeof args?.name === "string") {
+        if (!options?.managed && name === "describe" && typeof args?.name === "string") {
           const entry = entries.get(args.name);
           if (!entry) throw new Error("Unknown tool");
           return {

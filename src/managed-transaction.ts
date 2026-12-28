@@ -1,0 +1,117 @@
+import { createHash, randomUUID } from "node:crypto";
+import { chmod, lstat, mkdir, open, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { withManagedLock } from "./managed-lock.js";
+
+const hash = (data: string) => createHash("sha256").update(data).digest("hex");
+export type MigrationEntry = { path: string; original: string; replacement: string; mode: number };
+type SavedEntry = { path: string; backup: string; before: string; after: string; mode: number; intent?: boolean };
+type Manifest = { version: 1; state: "preparing" | "active" | "rolled-back"; entries: SavedEntry[] };
+
+async function atomic(path: string, data: string, mode: number, expected?: string, beforeCompare?: () => Promise<void>, replace = rename) {
+  const temp = join(dirname(path), `.kz-codemode-${randomUUID()}.tmp`);
+  try {
+    const file = await open(temp, "wx", mode);
+    try { await file.writeFile(data); await file.sync(); } finally { await file.close(); }
+    await chmod(temp, mode);
+    if (expected !== undefined) {
+      await beforeCompare?.();
+      if (await current(path) !== expected) throw new Error(`Concurrent edit: ${path}`);
+    }
+    // rename is atomic, but no portable filesystem primitive makes this comparison
+    // conditional on rename. Noncooperating writers can still race this last check.
+    await replace(temp, path);
+    const parent = await open(dirname(path), "r");
+    try { await parent.sync(); } finally { await parent.close(); }
+  } finally { await rm(temp, { force: true }); }
+}
+async function manifestWrite(dir: string, manifest: Manifest) {
+  await atomic(join(dir, "manifest.json"), JSON.stringify(manifest), 0o600);
+}
+async function manifestRead(dir: string): Promise<Manifest> {
+  const value: unknown = JSON.parse(await readFile(join(dir, "manifest.json"), "utf8"));
+  if (!value || typeof value !== "object" || (value as Manifest).version !== 1 || !Array.isArray((value as Manifest).entries)) throw new Error("Invalid migration manifest");
+  return value as Manifest;
+}
+async function current(path: string) {
+  const info = await lstat(path);
+  if (!info.isFile() || info.isSymbolicLink()) throw new Error(`Not a regular file: ${path}`);
+  return readFile(path, "utf8");
+}
+
+/** Cooperative operations share a kernel lock; external editors need not honor it. */
+export async function withMigrationLock<T>(dir: string, action: () => Promise<T>): Promise<T> {
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+  await chmod(dir, 0o700);
+  return withManagedLock(dir, "migration.lock", action);
+}
+
+/** Back up all originals and journal before changing any source. Caller owns the lock. */
+export async function applyMigration(dir: string, inputs: MigrationEntry[], afterWrite?: (index: number) => Promise<void>, beforeCompare?: (index: number) => Promise<void>, replace = rename): Promise<void> {
+  if (new Set(inputs.map((entry) => entry.path)).size !== inputs.length) throw new Error("Duplicate migration path");
+  try { await stat(join(dir, "manifest.json")); throw new Error("Migration manifest already exists"); }
+  catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+  for (const entry of inputs) if (await current(entry.path) !== entry.original) throw new Error(`Concurrent edit: ${entry.path}`);
+  const backupDir = join(dir, "backups");
+  const entries: SavedEntry[] = inputs.map((entry, index) => ({ path: entry.path, backup: join(backupDir, `${index}.bak`), before: hash(entry.original), after: hash(entry.replacement), mode: entry.mode }));
+  const manifest: Manifest = { version: 1, state: "preparing", entries };
+  await manifestWrite(dir, manifest);
+  await mkdir(backupDir, { mode: 0o700 });
+  for (const [index, entry] of inputs.entries()) {
+    const backup = await open(entries[index].backup, "wx", 0o600);
+    try { await backup.writeFile(entry.original); await backup.sync(); } finally { await backup.close(); }
+  }
+  const backupDirectory = await open(backupDir, "r");
+  try { await backupDirectory.sync(); } finally { await backupDirectory.close(); }
+  try {
+    for (const [index, entry] of inputs.entries()) {
+      if (hash(await current(entry.path)) !== entries[index].before) throw new Error(`Concurrent edit: ${entry.path}`);
+      entries[index].intent = true;
+      await manifestWrite(dir, manifest);
+      await atomic(entry.path, entry.replacement, 0o600, entry.original, beforeCompare && (() => beforeCompare(index)), replace);
+      await afterWrite?.(index);
+    }
+    manifest.state = "active";
+    await manifestWrite(dir, manifest);
+  } catch (error) {
+    try { await restore(dir, manifest); } catch { throw new Error("Migration failed; rollback requires attention"); }
+    throw error;
+  }
+}
+
+async function restore(dir: string, manifest: Manifest, beforeCompare?: (path: string) => Promise<void>) {
+  const conflicts: string[] = [];
+  for (const entry of manifest.entries) {
+    if (entry.intent === false || (manifest.state === "preparing" && entry.intent === undefined)) continue;
+    try {
+      const digest = hash(await current(entry.path));
+      if (digest === entry.before) continue;
+      if (digest !== entry.after) { conflicts.push(entry.path); continue; }
+      const backup = await readFile(entry.backup, "utf8");
+      if (hash(backup) !== entry.before) { conflicts.push(entry.path); continue; }
+      const managed = await current(entry.path);
+      if (hash(managed) !== entry.after) { conflicts.push(entry.path); continue; }
+      await atomic(entry.path, backup, entry.mode, managed, beforeCompare && (() => beforeCompare(entry.path)));
+    } catch { conflicts.push(entry.path); }
+  }
+  if (conflicts.length) throw new Error(`Rollback conflict: ${conflicts.join(", ")}`);
+  manifest.state = "rolled-back";
+  await manifestWrite(dir, manifest);
+}
+export async function migrationState(dir: string) {
+  return (await manifestRead(dir)).state;
+}
+
+export async function verifyActiveMigration(dir: string): Promise<void> {
+  const manifest = await manifestRead(dir);
+  if (manifest.state !== "active") throw new Error("Migration is not active; use rollback");
+  for (const entry of manifest.entries) {
+    if (hash(await current(entry.path)) !== entry.after) throw new Error(`Managed provider was edited: ${entry.path}`);
+  }
+}
+
+export async function rollbackMigration(dir: string, beforeCompare?: (path: string) => Promise<void>): Promise<void> {
+  const manifest = await manifestRead(dir);
+  if (manifest.state === "rolled-back") return;
+  await restore(dir, manifest, beforeCompare);
+}

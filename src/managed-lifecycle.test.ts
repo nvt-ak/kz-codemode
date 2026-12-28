@@ -1,0 +1,191 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
+import { createServer as createHttpServer } from "node:http";
+import { createServer } from "node:net";
+import { once } from "node:events";
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { ensureRuntime, parseSetupArguments, rollback, setup, startOwnedRuntime } from "./managed-setup.js";
+import { withManagedLock } from "./managed-lock.js";
+import { applyMigration, withMigrationLock } from "./managed-transaction.js";
+
+test("migration lock is released by the kernel when its owner dies", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "managed-lock-crash-"));
+  const child = spawn(process.execPath, [join(process.cwd(), "dist/managed-lock-fixture.js"), dir], { stdio: ["ignore", "pipe", "ignore"] });
+  try {
+    await once(child.stdout, "data");
+    const exited = once(child, "exit"); child.kill("SIGKILL"); await exited;
+    let acquired = false;
+    await withMigrationLock(dir, async () => { acquired = true; });
+    assert.equal(acquired, true);
+    const home = join(dir, "home");
+    await mkdir(join(home, ".omp/agent"), { recursive: true });
+    await writeFile(join(home, ".omp/agent/mcp.json"), JSON.stringify({ mcpServers: { a: { command: "node" } } }));
+    const options = parseSetupArguments(["--acknowledge-closed-writers", "--allow-read", "a:read", "--read-probe", '{"server":"a","tool":"read","arguments":{}}'], home);
+    options.dir = dir;
+    await writeFile(join(dir, "preparation.json"), JSON.stringify({ version: 2, scopes: [] }));
+    let prepared = false;
+    await setup(options, { prepare: async (_config, scope) => { prepared = true; return { version: 1, image: "fixture", imageId: "fixture", port: scope.port, pid: 1, token: "control" }; }, stop: async () => {} });
+    assert.equal(prepared, true);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+async function freePort() {
+  const server = createServer(); server.listen(0, "127.0.0.1"); await once(server, "listening");
+  const address = server.address(); assert(address && typeof address !== "string");
+  const closed = once(server, "close"); server.close(); await closed;
+  return address.port;
+}
+
+test("revocation before claim prevents registration and startup", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "managed-revoke-before-"));
+  try {
+    await writeFile(join(dir, "desired.json"), JSON.stringify({ token: "control", generation: "generation" }));
+    let release!: () => void, locked!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const ready = new Promise<void>(resolve => { locked = resolve; });
+    const revocation = withManagedLock(dir, "ownership.lock", async () => { locked(); await held; await rm(join(dir, "desired.json")); });
+    await ready;
+    let started = false;
+    const claim = startOwnedRuntime(dir, "generation\n", async () => { started = true; return async () => {}; });
+    release(); await revocation;
+    await assert.rejects(claim);
+    assert.equal(started, false);
+    await assert.rejects(readFile(join(dir, "runtime.json")), { code: "ENOENT" });
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test("owned child reuse, metadata-loss recovery and relaunch", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "managed-life-"));
+  const port = await freePort();
+  const desired = { version: 1, port, token: "control", generation: "generation", release: dir, releaseDigest: "fixture", nodeAbi: process.versions.modules };
+  let launches = 0;
+  let child: ChildProcess | undefined;
+  const launch: typeof spawn = ((_command, _args, _options) => {
+    launches++;
+    child = spawn(process.execPath, [join(process.cwd(), "dist/managed-lifecycle-fixture.js"), dir], { detached: true, stdio: ["pipe", "ignore", "ignore"] });
+    child.unref = () => {};
+    return child;
+  }) as typeof spawn;
+  try {
+    await writeFile(join(dir, "desired.json"), JSON.stringify(desired));
+    await ensureRuntime(dir, launch, async () => {});
+    const first = JSON.parse(await readFile(join(dir, "runtime.json"), "utf8")) as { pid: number };
+    await ensureRuntime(dir, launch, async () => {}); assert.equal(launches, 1);
+    await rm(join(dir, "runtime.json"));
+    await ensureRuntime(dir, launch, async () => {}); assert.equal(launches, 1);
+    assert(child);
+    const exited = once(child, "exit");
+    process.kill(first.pid, "SIGKILL");
+    await exited;
+    await ensureRuntime(dir, launch, async () => {}); assert.equal(launches, 2);
+    const second = JSON.parse(await readFile(join(dir, "runtime.json"), "utf8")) as { pid: number };
+    assert.notEqual(second.pid, first.pid);
+  } finally {
+    await rm(join(dir, "desired.json"), { force: true });
+    await fetch(`http://127.0.0.1:${port}/_managed/shutdown`, { method: "POST", headers: { authorization: "Bearer control" } }).catch(() => {});
+    if (child && child.exitCode === null && child.signalCode === null) await once(child, "exit");
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("rollback revokes a claimed child, waits for shutdown and is idempotent", async () => {
+  const root = await mkdtemp(join(tmpdir(), "managed-stop-race-"));
+  const scope = join(root, "scope"), provider = join(root, "provider"), port = await freePort();
+  let child: ChildProcess | undefined;
+  let spawned!: (child: ChildProcess) => void;
+  const spawnedChild = new Promise<ChildProcess>(resolve => { spawned = resolve; });
+  const launch: typeof spawn = ((_command, _args, _options) => {
+    child = spawn(process.execPath, [join(process.cwd(), "dist/managed-lifecycle-fixture.js"), scope], { stdio: ["pipe", "ignore", "ignore", "ipc"], env: { ...process.env, MANAGED_BARRIER: "1" } });
+    child.unref = () => {};
+    spawned(child);
+    return child;
+  }) as typeof spawn;
+  try {
+    await mkdir(scope);
+    await writeFile(provider, "original");
+    await writeFile(join(scope, "desired.json"), JSON.stringify({ version: 1, port, token: "control", generation: "generation", release: scope, releaseDigest: "fixture", nodeAbi: process.versions.modules }));
+    await writeFile(join(root, "preparation.json"), JSON.stringify({ version: 2, scopes: [{ dir: scope }] }));
+    await withMigrationLock(root, () => applyMigration(root, [{ path: provider, original: "original", replacement: "managed", mode: 0o600 }]));
+    const ensure = ensureRuntime(scope, launch, async () => {});
+    const running = await spawnedChild;
+    await once(running, "message");
+    const exited = once(running, "exit");
+    let attempted!: () => void;
+    const lockAttempt = new Promise<void>(resolve => { attempted = resolve; });
+    const rollingBack = rollback(root, attempted);
+    await lockAttempt;
+    running.send?.("continue");
+    await rollingBack;
+    await exited;
+    await ensure.catch(() => {});
+    assert.equal(await readFile(provider, "utf8"), "original");
+    await assert.rejects(readFile(join(scope, "desired.json")), { code: "ENOENT" });
+    await rollback(root);
+  } finally {
+    if (child && child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("second provider rename failure restores originals and stops owned children", async () => {
+  const home = await mkdtemp(join(tmpdir(), "managed-rename-failure-"));
+  const children: ChildProcess[] = [];
+  try {
+    await mkdir(join(home, ".omp/agent"), { recursive: true });
+    const first = join(home, ".omp/agent/mcp.json"), second = join(home, ".claude.json");
+    const a = JSON.stringify({ mcpServers: { a: { command: "node" } } });
+    const b = JSON.stringify({ mcpServers: { b: { command: "node" } } });
+    await writeFile(first, a); await writeFile(second, b);
+    const port = await freePort();
+    const options = parseSetupArguments(["--acknowledge-closed-writers", "--port", String(port), "--allow-read", "a:read", "--allow-read", "b:read", "--read-probe", '{"server":"a","tool":"read","arguments":{}}', "--read-probe", '{"server":"b","tool":"read","arguments":{}}'], home);
+    const seam = {
+      prepare: async (_config: unknown, scope: typeof options) => {
+        const desired = { version: 1 as const, image: "fixture", imageId: "fixture", pid: 0, port: scope.port, token: scope.controlToken!, generation: "generation", release: scope.dir, releaseDigest: "fixture", nodeAbi: process.versions.modules };
+        await writeFile(join(scope.dir, "desired.json"), JSON.stringify(desired));
+        const launch: typeof spawn = ((_command, _args, _opts) => {
+          const child = spawn(process.execPath, [join(process.cwd(), "dist/managed-lifecycle-fixture.js"), scope.dir], { stdio: ["pipe", "ignore", "ignore"] });
+          child.unref = () => {}; children.push(child); return child;
+        }) as typeof spawn;
+        await ensureRuntime(scope.dir, launch, async () => {});
+        return desired;
+      },
+      stop: async (runtime: { port: number; token: string }) => {
+        if (children.every(child => child.exitCode !== null || child.signalCode !== null)) return;
+        const child = children.find(item => item.exitCode === null && item.signalCode === null);
+        const exited = child && once(child, "exit");
+        const response = await fetch(`http://127.0.0.1:${runtime.port}/_managed/shutdown`, { method: "POST", headers: { authorization: `Bearer ${runtime.token}` } });
+        assert.equal(response.status, 204);
+        if (exited) await exited;
+      },
+      replace: async (from: Parameters<typeof rename>[0], to: Parameters<typeof rename>[1]) => { if (to === second) throw Object.assign(new Error("injected rename failure"), { code: "EIO" }); await rename(from, to); },
+    };
+    await assert.rejects(setup(options, seam), /injected rename failure/);
+    assert.equal(await readFile(first, "utf8"), a); assert.equal(await readFile(second, "utf8"), b);
+    const manifest = JSON.parse(await readFile(join(options.dir, "manifest.json"), "utf8"));
+    assert.equal(manifest.state, "rolled-back");
+    assert(children.every(child => child.exitCode !== null || child.signalCode !== null));
+  } finally {
+    for (const child of children) if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+test("unknown HTTP and resetting TCP listeners prevent spawn", async () => {
+  for (const kind of ["http", "reset"] as const) {
+    const dir = await mkdtemp(join(tmpdir(), "managed-occupied-"));
+    const server = kind === "http" ? createHttpServer((_req, res) => res.writeHead(200).end()) : createServer(socket => socket.destroy());
+    server.listen(0, "127.0.0.1"); await once(server, "listening");
+    const address = server.address(); assert(address && typeof address !== "string");
+    let launches = 0;
+    const launch: typeof spawn = (() => { launches++; throw new Error("unexpected spawn"); }) as typeof spawn;
+    try {
+      await writeFile(join(dir, "desired.json"), JSON.stringify({ version: 1, port: address.port, token: "control", generation: "generation" }));
+      await assert.rejects(ensureRuntime(dir, launch));
+      assert.equal(launches, 0);
+    } finally { const closed = once(server, "close"); server.close(); await closed; await rm(dir, { recursive: true, force: true }); }
+  }
+});
