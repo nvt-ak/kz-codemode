@@ -8,7 +8,8 @@
   },
   "scripts": {
     "build": "tsc",
-    "test": "npm run build && node --test \"dist/**/*.test.js\"",
+    "test:setup": "npm ci --prefix sandbox --no-audit --no-fund",
+    "test": "npm run test:setup && npm run build && node --test \"dist/**/*.test.js\"",
     "bench:test": "node --test bench/stats.test.mjs bench/rubric.test.mjs bench/tokenize.test.mjs bench/transcript.test.mjs bench/report.test.mjs",
     "bench:model-free": "node bench/runner-model-free.mjs",
     "start": "node dist/cli.js"

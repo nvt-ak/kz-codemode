@@ -14,7 +14,9 @@ const diagnosticSchema = z.object({
     structuredContent: z.unknown().optional() }),
   rendered: z.string(), isError: z.boolean(),
 });
-const responseSchema = z.object({ success: z.boolean(), result: z.union([diagnosticSchema, z.number()]) });
+const responseSchema = z.object({ success: z.boolean(), result: z.union([diagnosticSchema, z.number()]).optional(),
+  error: z.object({ code: z.string(), message: z.string(), callId: z.string().optional(),
+    details: z.unknown().optional() }).optional() });
 const callSchema = z.object({ type: z.literal("call"), callId: z.string(), server: z.string(), tool: z.string(),
   arguments: z.record(z.string(), z.unknown()).optional() });
 
@@ -45,8 +47,6 @@ async function run(envelope: unknown, script: string) {
           error: error.toJSON() }) + "\n"),
       );
     } else {
-      assert.ok(parsed && typeof parsed === "object" && "success" in parsed && parsed.success === true,
-        `sandbox failed: ${line}`);
       final = responseSchema.parse(parsed);
       // Production host terminates the guest as soon as its final frame arrives.
       child.kill("SIGTERM");
@@ -96,6 +96,22 @@ test("sandbox exposes structured-only errors and keeps a fallback for empty enve
     if ("structuredContent" in envelope)
       assert.deepEqual(result.details.structuredContent, { status: 404 });
   }
+});
+
+test("uncaught tool errors preserve text and structured diagnostics without metadata", async () => {
+  const { final, trace } = await run({ isError: true,
+    content: [{ type: "text", text: "HTTP 404: work package not found" }],
+    structuredContent: { status: 404 }, _meta: { token: "private-token" } },
+    `return await mcp.call('s','t',{});`);
+  assert.equal(final.success, false);
+  assert.equal(final.error?.message, "HTTP 404: work package not found");
+  assert.equal(final.error?.code, "TOOL_ERROR");
+  assert.equal(typeof final.error?.callId, "string");
+  assert.deepEqual(final.error?.details, { isError: true,
+    content: [{ type: "text", text: "HTTP 404: work package not found" }],
+    structuredContent: { status: 404 } });
+  assert.ok(!JSON.stringify(final).includes("private-token"));
+  assert.ok(!JSON.stringify(trace).includes("work package not found"));
 });
 
 test("sandbox can recover and make a subsequent call", async () => {

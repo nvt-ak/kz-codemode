@@ -322,7 +322,28 @@ async function main() {
     const evalResult = vm.evalCode(wrappedScript);
     const promiseHandle = vm.unwrapResult(evalResult);
 
-    const resolvedResult = await vm.resolvePromise(promiseHandle);
+    let resolvedResult;
+    try {
+      resolvedResult = await vm.resolvePromise(promiseHandle);
+    } finally {
+      promiseHandle.dispose();
+    }
+    if (resolvedResult.error) {
+      const handle = resolvedResult.error;
+      try {
+        const error = { code: "TOOL_ERROR", message: "Script execution failed" };
+        for (const key of ["message", "callId", "details"]) {
+          const property = vm.getProp(handle, key);
+          try {
+            const value = vm.dump(property);
+            if (key === "details" && value !== undefined) error.details = value;
+            else if (typeof value === "string") error[key] = value;
+          } finally { property.dispose(); }
+        }
+        console.log(JSON.stringify({ success: false, error }));
+      } finally { handle.dispose(); }
+      return;
+    }
 
     const resolvedHandle = vm.unwrapResult(resolvedResult);
     let finalJson;

@@ -128,6 +128,8 @@ been verified.
 ## Start
 
 Requires Node 22 and pnpm. Install with `corepack pnpm install`, build with `corepack pnpm build`, test with `corepack pnpm test`.
+The root test lifecycle installs sandbox dependencies from `sandbox/package-lock.json`
+with `npm ci` before building, so QuickJS regression tests need no separate local install.
 
 Create a YAML config outside version control. Starting the gateway runs configured stdio commands and connects to configured HTTP services, so inspect it first.
 
@@ -182,7 +184,8 @@ Caught tool errors expose `message` (upstream text when present), `code`, `callI
 and `details` with text `content` and optional `structuredContent`. `_meta`, non-text
 content and host stacks are omitted. Treat upstream diagnostics as potentially
 sensitive: return only what is needed. Trace and warnings retain generic messages,
-not upstream content. Rebuild the sandbox image to apply changes to its error bridge.
+not upstream content. Uncaught tool errors retain the same diagnostics in the final
+execution error. Rebuild the sandbox image to apply changes to its error bridge.
 
 ## Read-only configuration preview
 
