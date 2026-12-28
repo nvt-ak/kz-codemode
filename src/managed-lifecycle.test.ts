@@ -1,14 +1,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { createServer as createHttpServer } from "node:http";
 import { createServer } from "node:net";
 import { once } from "node:events";
-import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ensureRuntime, parseSetupArguments, rollback, setup, startOwnedRuntime } from "./managed-setup.js";
+import { ensureRuntime, parseSetupArguments, probe, rollback, setup, startOwnedRuntime } from "./managed-setup.js";
+import { Server } from "@modelcontextprotocol/server";
+import { NodeStreamableHTTPServerTransport } from "@modelcontextprotocol/node";
+import { randomUUID } from "node:crypto";
 import { withManagedLock } from "./managed-lock.js";
 import { applyMigration, withMigrationLock } from "./managed-transaction.js";
 import { probeError, stageError, ManagedError } from "./managed-error.js";
@@ -22,6 +25,64 @@ test("stage and probe diagnostics disclose only allowlisted details", () => {
   assert.match(probe, /srv\?\?31m:read\?secret \(TOOL_ERROR\)/);
   assert.doesNotMatch(probe, /\u001b|\n/);
   assert.doesNotMatch(probeError("srv", "read", "secret-code").message, /secret-code/);
+});
+
+test("HTTP probe decodes failed execution envelopes without exposing bodies", async () => {
+  const success = JSON.stringify({ status: "succeeded", trace: { records: [{ server: "fixture", tool: "read", status: "success" }] } });
+  const cases = ["TIMEOUT", "POLICY_DENIED", "TOOL_ERROR", "SECRET_CODE"].map(code => ({ code, isError: true, text: JSON.stringify({ status: "failed", error: { code, message: "SECRET_BODY" }, trace: { records: [{ server: "fixture", tool: "read", status: "error", error: { code, message: "SECRET_BODY" } }] } }) }));
+  cases.push({ code: "", isError: true, text: "SECRET_BODY" }, { code: "", isError: true, text: success }, { code: "", isError: false, text: success });
+  for (const fixture of cases) {
+    const server = new Server({ name: "synthetic-gateway", version: "1" }, { capabilities: { tools: {} } });
+    server.setRequestHandler("tools/list", async () => ({ tools: ["search", "execute"].map(name => ({ name, inputSchema: { type: "object" as const } })) }));
+    server.setRequestHandler("tools/call", async request => request.params.name === "search"
+      ? { content: [{ type: "text", text: JSON.stringify([{ permission: { allowed: true }, inputSchema: {} }]) }] }
+      : { isError: fixture.isError, content: [{ type: "text", text: fixture.text }] });
+    const transport = new NodeStreamableHTTPServerTransport({ sessionIdGenerator: randomUUID });
+    await server.connect(transport);
+    const http = createHttpServer((req, res) => { void transport.handleRequest(req, res); });
+    http.listen(0, "127.0.0.1"); await once(http, "listening");
+    const address = http.address(); assert(address && typeof address !== "string");
+    const approval = [{ server: "fixture", tool: "read" }];
+    try {
+      const call = probe(address.port, approval, { ...approval[0], arguments: {} });
+      if (!fixture.isError) await call;
+      else await assert.rejects(call, (error: Error) => {
+        assert.match(error.message, /fixture:read/);
+        assert.doesNotMatch(error.message, /SECRET_BODY|SECRET_CODE/);
+        if (fixture.code && fixture.code !== "SECRET_CODE") assert.match(error.message, new RegExp(`\\(${fixture.code}\\)`));
+        return true;
+      });
+    } finally {
+      await server.close(); http.closeAllConnections(); http.close(); await once(http, "close");
+    }
+  }
+});
+
+test("synthetic Docker failing probe reports safe code and tears down", { skip: process.env.KZ_TEST_DOCKER_CUTOVER !== "1", timeout: 200_000 }, async () => {
+  const root = await mkdtemp(join(tmpdir(), "managed-failed-probe-"));
+  const home = join(root, "home"), source = join(root, "mcp.json"), upstream = join(root, "upstream.cjs"), events = join(root, "events");
+  await mkdir(home);
+  await writeFile(upstream, `const fs=require('fs'),r=require('readline').createInterface({input:process.stdin});fs.appendFileSync(process.env.LOG,'start\\n');process.on('exit',()=>fs.appendFileSync(process.env.LOG,'exit\\n'));r.on('line',line=>{const q=JSON.parse(line);if(q.id===undefined)return;let result;if(q.method==='initialize')result={protocolVersion:q.params.protocolVersion,capabilities:{tools:{}},serverInfo:{name:'fixture',version:'1'}};else if(q.method==='tools/list')result={tools:[{name:'read',inputSchema:{type:'object',properties:{}}}]};else if(q.method==='tools/call'){fs.appendFileSync(process.env.LOG,'CALL\\n');result={isError:true,content:[{type:'text',text:'PRIVATE_UPSTREAM_BODY'}]};}else return;console.log(JSON.stringify({jsonrpc:'2.0',id:q.id,result}));});`);
+  const original = JSON.stringify({ mcpServers: { fixture: { command: process.execPath, args: [upstream], env: { LOG: events } } } });
+  await writeFile(source, original);
+  const cli = join(process.cwd(), "dist/cli.js");
+  const script = `set timeout 180\nspawn $env(NODE_BINARY) $env(CLI) setup --source $env(SOURCE)\nexpect "Connect to configured MCP servers"\nsend "yes\\r"\nexpect "Select read capabilities"\nsend "1\\r"\nexpect "Grant these"\nsend "yes\\r"\nexpect "Choose a selected tool"\nsend "1\\r"\nexpect "JSON object arguments"\nsend {{}}\nsend "\\r"\nexpect "Approve running this probe"\nsend "yes\\r"\nexpect "Close all providers"\nsend "yes\\r"\nexpect eof\nset r [wait]\nexit [lindex $r 3]\n`;
+  try {
+    const result = spawnSync("/usr/bin/expect", ["-c", script], { encoding: "utf8", timeout: 195_000, env: { ...process.env, HOME: home, XDG_CONFIG_HOME: join(home, "config"), NODE_BINARY: process.execPath, CLI: cli, SOURCE: source } });
+    assert.notEqual(result.status, 0, result.stdout + result.stderr);
+    assert.match(result.stdout, /fixture:read \(TOOL_ERROR\)/);
+    assert.doesNotMatch(result.stdout + result.stderr, /PRIVATE_UPSTREAM_BODY/);
+    assert.equal(await readFile(source, "utf8"), original);
+    assert.match(await readFile(events, "utf8"), /CALL/);
+    const managed = join(home, "Library/Application Support/kz-codemode");
+    await assert.rejects(readFile(join(managed, "preparation.json")), { code: "ENOENT" });
+  } finally {
+    async function unprotect(path: string): Promise<void> {
+      const info = await lstat(path); if (!info.isDirectory()) return;
+      await chmod(path, 0o700); for (const name of await readdir(path)) await unprotect(join(path, name));
+    }
+    await unprotect(root); await rm(root, { recursive: true, force: true });
+  }
 });
 
 test("migration lock is released by the kernel when its owner dies", async () => {

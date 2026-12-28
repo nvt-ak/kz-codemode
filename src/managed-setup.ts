@@ -43,13 +43,7 @@ import { OAuthStore, StoredOAuthProvider } from "./oauth.js";
 import { oauthDefaultDirectory } from "./oauth-store-path.js";
 import { installRelease, verifyRelease } from "./managed-release.js";
 import { withManagedLock } from "./managed-lock.js";
-import {
-  ManagedError,
-  cleanupWarning,
-  probeError,
-  stage,
-  stageError,
-} from "./managed-error.js";
+import { ManagedError, cleanupWarning, probeError, stage, stageError } from "./managed-error.js";
 import {
   applyMigration,
   migrationState,
@@ -443,9 +437,7 @@ export async function probe(
         !found[0].permission?.allowed ||
         !found[0].inputSchema
       )
-        throw new ManagedError(
-          "Managed setup catalog verification failed: approved tool unavailable",
-        );
+        throw new ManagedError("Managed setup catalog verification failed: approved tool unavailable");
     }
     if (readProbe) {
       const result = await client.callTool({
@@ -455,47 +447,33 @@ export async function probe(
           arguments: readProbe,
         },
       });
-      if (result.isError) throw probeError(readProbe.server, readProbe.tool);
       const content = result.content as Array<{ type: string; text?: string }>;
       let execution: {
         status?: string;
         error?: { code?: unknown };
         trace?: {
-          records?: Array<{
-            server?: string;
-            tool?: string;
-            status?: string;
-            error?: { code?: unknown };
-          }>;
+          records?: Array<{ server?: string; tool?: string; status?: string; error?: { code?: unknown } }>;
         };
       };
       try {
-        execution = JSON.parse(
-          content.find((item) => item.type === "text")?.text ?? "",
-        );
+        const text = content.find((item) => item.type === "text")?.text ?? "";
+        if (text.length > 1024 * 1024) throw new Error("Execution result too large");
+        execution = JSON.parse(text);
+        if (!execution || typeof execution !== "object" || (execution.trace?.records !== undefined && !Array.isArray(execution.trace.records))) throw new Error("Invalid execution result");
       } catch {
         throw probeError(readProbe.server, readProbe.tool);
       }
       if (
-        execution.status !== "succeeded" ||
+        result.isError || execution.status !== "succeeded" ||
         !execution.trace?.records?.some(
           (record) =>
-            record.server === readProbe.server &&
+            record && typeof record === "object" && record.server === readProbe.server &&
             record.tool === readProbe.tool &&
             record.status === "success",
         )
       ) {
-        const record = execution.trace?.records?.find(
-          (entry) =>
-            entry.server === readProbe.server &&
-            entry.tool === readProbe.tool &&
-            entry.status === "error",
-        );
-        throw probeError(
-          readProbe.server,
-          readProbe.tool,
-          record?.error?.code ?? execution.error?.code,
-        );
+        const record = execution.trace?.records?.find((entry) => entry && typeof entry === "object" && entry.server === readProbe.server && entry.tool === readProbe.tool && entry.status === "error");
+        throw probeError(readProbe.server, readProbe.tool, record?.error?.code ?? execution.error?.code);
       }
     }
   } finally {
@@ -506,12 +484,11 @@ async function prepare(
   config: Config,
   options: SetupOptions,
 ): Promise<Runtime> {
-  const release = await stage("release installation", () =>
-    installRelease(packageRoot, join(options.dir, "..", "..", "releases")),
-  );
-  await stage("release verification", () =>
-    verifyRelease(release.path, release.digest, process.versions.modules),
-  );
+  const release = await stage("release installation", () => installRelease(
+    packageRoot,
+    join(options.dir, "..", "..", "releases"),
+  ));
+  await stage("release verification", () => verifyRelease(release.path, release.digest, process.versions.modules));
   const releaseImage = `${image}-${release.digest}`;
   const iidFile = join(
     options.dir,
@@ -541,27 +518,21 @@ async function prepare(
       );
     imageId = (await readFile(iidFile, "utf8")).trim();
     if (!/^sha256:[0-9a-f]{64}$/.test(imageId))
-      throw new ManagedError(
-        "Sandbox image build returned an invalid image ID",
-      );
+      throw new ManagedError("Sandbox image build returned an invalid image ID");
   } catch (error) {
     buildFailure = stageError("Docker build", error);
     throw buildFailure;
   } finally {
-    try {
-      await rm(iidFile, { force: true });
-    } catch (error) {
-      if (buildFailure)
-        throw cleanupWarning(buildFailure, "Docker build cleanup");
+    try { await rm(iidFile, { force: true }); }
+    catch (error) {
+      if (buildFailure) throw cleanupWarning(buildFailure, "Docker build cleanup");
       throw stageError("Docker build cleanup", error);
     }
   }
-  const gate = await stage("isolation profile verification", () =>
-    verifyIsolationProfileGate({
-      image: imageId,
-      expectedImageId: imageId,
-    }),
-  );
+  const gate = await stage("isolation profile verification", () => verifyIsolationProfileGate({
+    image: imageId,
+    expectedImageId: imageId,
+  }));
   if (!gate.approved)
     throw new ManagedError("Docker sandbox isolation profile not approved");
   await chmod(options.dir, 0o700);
@@ -588,9 +559,7 @@ async function prepare(
     join(options.dir, "desired.json"),
     JSON.stringify(desired),
   );
-  await stage("release verification", () =>
-    verifyRelease(release.path, release.digest, process.versions.modules),
-  );
+  await stage("release verification", () => verifyRelease(release.path, release.digest, process.versions.modules));
   console.error("Managed setup: runtime launch and readiness...");
   const child = spawn(
     process.execPath,
@@ -615,14 +584,12 @@ async function prepare(
         if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
       }
       if (ready === String(child.pid)) {
-        await stage("catalog or read probe", () =>
-          probe(
-            options.port,
-            options.approvals,
-            options.readProbe,
-            runtime.providerToken,
-          ),
-        );
+        await stage("catalog or read probe", () => probe(
+          options.port,
+          options.approvals,
+          options.readProbe,
+          runtime.providerToken,
+        ));
         return runtime;
       }
       if (child.exitCode !== null)
@@ -633,23 +600,13 @@ async function prepare(
   } catch (error) {
     let failure = stageError("runtime launch or readiness", error);
     try {
-      try {
-        await stop(runtime);
-      } catch (cleanup) {
-        if (
-          !(
-            cleanup instanceof TypeError &&
-            cleanup.cause &&
-            typeof cleanup.cause === "object" &&
-            "code" in cleanup.cause &&
-            cleanup.cause.code === "ECONNREFUSED"
-          )
-        )
-          throw cleanup;
-      }
       await withManagedLock(options.dir, "ownership.lock", () =>
         rm(join(options.dir, "desired.json"), { force: true }),
       );
+      try { await stop(runtime); }
+      catch (cleanup) {
+        if (!(cleanup instanceof TypeError && cleanup.cause && typeof cleanup.cause === "object" && "code" in cleanup.cause && cleanup.cause.code === "ECONNREFUSED")) throw cleanup;
+      }
     } catch {
       failure = cleanupWarning(failure, "runtime shutdown");
     }
@@ -1098,16 +1055,14 @@ export async function setup(
           }),
         );
       }
-      await stage("source comparison and cutover", () =>
-        applyMigration(
-          options.dir,
-          plan.entries,
-          undefined,
-          seam.beforeCompare,
-          seam.replace,
-          plan.selection,
-        ),
-      );
+      await stage("source comparison and cutover", () => applyMigration(
+        options.dir,
+        plan.entries,
+        undefined,
+        seam.beforeCompare,
+        seam.replace,
+        plan.selection,
+      ));
       if (seam.check || seam === production) {
         try {
           await (seam.check ?? checkManaged)(options.dir);
@@ -1129,26 +1084,15 @@ export async function setup(
           await lstat(join(options.dir, "manifest.json"));
           journalExists = true;
         } catch (missing) {
-          if ((missing as NodeJS.ErrnoException).code !== "ENOENT")
-            throw missing;
+          if ((missing as NodeJS.ErrnoException).code !== "ENOENT") throw missing;
         }
-        if (
-          !journalExists ||
-          (await migrationState(options.dir)) === "rolled-back"
-        ) {
+        if (!journalExists || (await migrationState(options.dir)) === "rolled-back") {
           const stopped = await stopScopes(options.dir, seam.stop);
           for (const runtime of runtimes.reverse()) {
-            if (
-              seam !== production &&
-              !stopped.has(`${runtime.port}:${runtime.token}`)
-            )
-              await seam.stop(runtime);
+            if (seam !== production && !stopped.has(`${runtime.port}:${runtime.token}`)) await seam.stop(runtime);
           }
           if (!journalExists) {
-            await rm(join(options.dir, "scopes"), {
-              recursive: true,
-              force: true,
-            });
+            await rm(join(options.dir, "scopes"), { recursive: true, force: true });
             await rm(preparation, { force: true });
           }
         }

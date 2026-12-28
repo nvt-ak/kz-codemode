@@ -6,7 +6,7 @@ const probeCodes: Record<string, true> = { TRANSPORT_ERROR: true, POLICY_DENIED:
 export function probeError(server: string, tool: string, code?: unknown): ManagedError {
   const label = (value: string) => value.replace(/[^a-zA-Z0-9_.-]/g, "?").slice(0, 80);
   const suffix = typeof code === "string" && Object.hasOwn(probeCodes, code) ? ` (${code})` : "";
-  return new ManagedError(`Managed setup read probe failed for ${label(server)}:${label(tool)}${suffix}; sensitive details suppressed.`);
+  return new ManagedError(`Managed setup read probe dispatch smoke failed for ${label(server)}:${label(tool)}${suffix}; sensitive details suppressed.`);
 }
 
 export function stageError(stage: string, error: unknown): ManagedError {
