@@ -7,18 +7,12 @@ import { Client } from "@modelcontextprotocol/client";
 
 const policy = createPolicySnapshot({ allow: [{ server: "s", tool: "tool" }] });
 
-function createTestUpstreams(client: Client): Map<string, UpstreamEntry> {
-  return new Map([
-    [
-      "s",
-      {
-        name: "s",
-        original: { name: "fixture" },
-        client,
-        limits: {},
-      },
-    ],
-  ]);
+function createTestResolver(client: Client) {
+  const entry: UpstreamEntry = {
+    name: "s", original: { name: "tool" }, client, limits: {},
+  };
+  return (server: string, tool: string) =>
+    server === "s" && tool === "tool" ? entry : undefined;
 }
 
 function createPendingClient(upstreamGate: Promise<void>): Client {
@@ -51,7 +45,7 @@ test("runner timed_out output, state, and trace match with pending host calls wh
         executionId: "exec-timeout-pending",
         script: "await mcp.call('s', 'tool', {});",
         policy,
-        upstreams: createTestUpstreams(client),
+        resolveTool: createTestResolver(client),
         image: "dummy",
       },
       {
@@ -101,7 +95,7 @@ test("runner cancelled output, state, and trace match with pending host calls wh
         executionId: "exec-cancelled-pending",
         script: "await mcp.call('s', 'tool', {});",
         policy,
-        upstreams: createTestUpstreams(client),
+        resolveTool: createTestResolver(client),
         image: "dummy",
       },
       {
@@ -147,7 +141,7 @@ test("runner converts container rejection into a failed terminal execution and d
         executionId: "exec-rejected-pending",
         script: "await mcp.call('s', 'tool', {});",
         policy,
-        upstreams: createTestUpstreams(client),
+        resolveTool: createTestResolver(client),
         image: "dummy",
       },
       {
@@ -184,7 +178,7 @@ test("runner preserves broker policy failure precedence over timeout", async () 
       executionId: "exec-policy-precedence",
       script: "await mcp.call('s', 'tool', {});",
       policy: restrictedPolicy,
-      upstreams: createTestUpstreams(client),
+      resolveTool: createTestResolver(client),
       image: "dummy",
     },
     {

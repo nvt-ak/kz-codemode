@@ -16,11 +16,12 @@ import {
 } from "@modelcontextprotocol/node";
 import { configSchema, type ConfigInput } from "./config.js";
 import { createPolicySnapshot } from "./policy.js";
-import { dispatchUpstream, type UpstreamEntry } from "./upstream.js";
+import { dispatchUpstream } from "./upstream.js";
 import { ContainerRuntime } from "./execution/container-runtime.js";
 import { ContainerLifecycle } from "./execution/container-lifecycle.js";
 import { verifyIsolationProfileGate } from "./execution/profile-gate.js";
 import type { Quotas } from "./execution/types.js";
+import type { ExecutionDependencies } from "./execution/runner.js";
 import {
   EXECUTE_TOOL_DEFINITION,
   handleExecuteToolCall,
@@ -65,6 +66,8 @@ const publicName = (server: string, tool: string) =>
     .digest("hex")}`;
 
 export type GatewayOptions = Readonly<{
+  /** @internal Uses the runner's existing deterministic test seam. */
+  executionDependencies?: ExecutionDependencies;
   sandbox?: Readonly<{
     image: string;
     expectedImageId?: string;
@@ -256,17 +259,6 @@ export async function startGateway(
     await Promise.allSettled(clients.map((client) => client.close()));
     throw error;
   }
-  const upstreams = new Map<string, UpstreamEntry>(
-    sources.map((s) => [
-      s.name,
-      {
-        name: s.name,
-        original: { name: s.name },
-        client: s.client,
-        limits: s.limits,
-      },
-    ]),
-  );
   const sessions = new Map<
     string,
     {
@@ -411,7 +403,13 @@ export async function startGateway(
           const execRes = await handleExecuteToolCall({
             args,
             policy: () => ({ degraded, snapshot }),
-            upstreams,
+            resolveTool: (server, tool) => {
+              const entry = entries.get(publicName(server, tool));
+              return entry?.server === server && entry.original.name === tool
+                ? entry
+                : undefined;
+            },
+            executionDependencies: options?.executionDependencies,
             runtime: containerRuntime,
             gate: executeGate,
             signal: context.mcpReq.signal,

@@ -3,7 +3,7 @@ import type { PolicySnapshot } from "../policy.js";
 import { createPolicySnapshot } from "../policy.js";
 import type { UpstreamEntry } from "../upstream.js";
 import { preflightExecuteCode } from "./preflight.js";
-import { executeCode } from "./runner.js";
+import { executeCodeWithDependencies, type ExecutionDependencies } from "./runner.js";
 import type { ContainerRuntime } from "./container-runtime.js";
 import type { ExecutionOutput, Quotas, SerializedError } from "./types.js";
 import type { ExecutionTrace } from "./trace.js";
@@ -218,7 +218,9 @@ export function validateExecuteInput(
 export async function handleExecuteToolCall(params: {
   args: unknown;
   policy: () => { degraded: boolean; snapshot: PolicySnapshot };
-  upstreams: Map<string, UpstreamEntry>;
+  resolveTool: (server: string, tool: string) => UpstreamEntry | undefined;
+  /** @internal Deterministic host execution tests without a container runtime. */
+  executionDependencies?: ExecutionDependencies;
   runtime: ContainerRuntime;
   gate: ExecuteGateState;
   signal?: AbortSignal;
@@ -285,7 +287,7 @@ export async function handleExecuteToolCall(params: {
     };
   }
 
-  const { output, trace } = await executeCode({
+  const { output, trace } = await executeCodeWithDependencies({
     executionId: randomUUID(),
     script: validated.code,
     ...(validated.arguments !== undefined
@@ -297,7 +299,7 @@ export async function handleExecuteToolCall(params: {
         ? createPolicySnapshot({ allow: [] })
         : latest.snapshot;
     },
-    upstreams: params.upstreams,
+    resolveTool: params.resolveTool,
     quotas: params.quotas ?? DEFAULT_EXECUTE_QUOTAS,
     image: params.gate.image,
     expectedImageId: params.gate.expectedImageId,
@@ -305,7 +307,7 @@ export async function handleExecuteToolCall(params: {
     signal: params.signal,
     timeoutMs: params.timeoutMs,
     memoryLimitBytes: params.memoryLimitBytes,
-  });
+  }, params.executionDependencies);
 
   return {
     status: output.status,
