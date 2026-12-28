@@ -178,18 +178,15 @@ export function connectionChanges(root: string, lifecycle = connectionLifecycle)
           return { applied: true };
         } catch {
           try {
-            // A failed shutdown can leave the original verified listener running.
-            // In that case no disk/runtime restoration is necessary.
-            const current = await lifecycle.state(scope.dir).catch(() => undefined);
-            if (!(prior === "online" && current === "online" && !written)) {
-              await lifecycle.stop(scope.dir);
-              if (written) await replace(scope.dir, saved.text);
-              if (prior === "online") {
-                await lifecycle.start(scope.dir);
-                await lifecycle.verify(scope.dir);
-              } else if (await lifecycle.state(scope.dir) !== "offline") {
-                throw new Error("previous offline state not restored");
-              }
+            // A healthy listener may still have an acknowledged shutdown pending.
+            // Require confirmed stop before restoring; uncertainty is restore_failed.
+            await lifecycle.stop(scope.dir);
+            if (written) await replace(scope.dir, saved.text);
+            if (prior === "online") {
+              await lifecycle.start(scope.dir);
+              await lifecycle.verify(scope.dir);
+            } else if (await lifecycle.state(scope.dir) !== "offline") {
+              throw new Error("previous offline state not restored");
             }
           } catch { throw new PolicyFailure(503, "restore_failed"); }
           throw new PolicyFailure(503, "activation_failed_restored");

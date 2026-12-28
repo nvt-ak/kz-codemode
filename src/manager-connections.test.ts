@@ -89,13 +89,15 @@ test("stale confirmation, cross-scope confirmation, reused previews and failed a
 });
 
 test("real-listener confirmation restores online/offline state after activation or ambiguous shutdown failure", async t => {
-  for (const scenario of ["success", "activation-online", "activation-offline", "shutdown-accepted", "shutdown-still-running"] as const) {
+  for (const scenario of ["success", "activation-online", "activation-offline", "shutdown-accepted", "shutdown-still-running", "shutdown-delayed"] as const) {
     const f = await fixture(t);
     const scope = f.scopes[0];
     let listener: Server | undefined;
     let port = 0;
     let starts = 0;
     let ambiguous = scenario.startsWith("shutdown-");
+    // Hold acknowledged shutdown past both polling failures, then release the real listener.
+    let releaseShutdown: (() => void) | undefined;
     async function boot() {
       const config = parseConfig(await readFile(join(scope.dir, "gateway.yaml"), "utf8"));
       listener = createServer((req, res) => {
@@ -105,7 +107,12 @@ test("real-listener confirmation restores online/offline state after activation 
           res.setHeader("X-KZ-Policy-Version", createPolicySnapshot(config.policy).version);
           res.writeHead(204).end();
         } else if (req.url === "/_managed/shutdown" && req.method === "POST") {
-          res.on("finish", () => { listener?.closeAllConnections(); listener?.close(); });
+          res.on("finish", () => {
+            const owned = listener;
+            if (scenario === "shutdown-delayed") {
+              releaseShutdown = () => { owned?.closeAllConnections(); owned?.close(); };
+            } else { owned?.closeAllConnections(); owned?.close(); }
+          });
           res.writeHead(204).end();
         } else res.writeHead(404).end();
       });
@@ -118,10 +125,17 @@ test("real-listener confirmation restores online/offline state after activation 
     t.after(async () => { if (listener?.listening) { const closed = once(listener, "close"); listener.closeAllConnections(); listener.close(); await closed; } });
     if (scenario === "activation-offline") await connectionLifecycle.stop(scope.dir);
     const prior = await connectionLifecycle.state(scope.dir);
+    const delayedClose = scenario === "shutdown-delayed" ? once(listener!, "close") : undefined;
     const lifecycle: ConnectionLifecycle = {
       state: connectionLifecycle.state,
       async preflight() {},
       async stop(dir) {
+        if (scenario === "shutdown-delayed") {
+          const response = await fetch(`http://127.0.0.1:${port}/_managed/shutdown`, { method: "POST", headers: { Authorization: "Bearer fixture-control" } });
+          assert.equal(response.status, 204);
+          assert.equal(await connectionLifecycle.state(dir), "online");
+          throw Error("shutdown polling deadline exceeded while listener healthy");
+        }
         if (ambiguous && scenario === "shutdown-still-running") { ambiguous = false; throw Error("response lost before shutdown"); }
         await connectionLifecycle.stop(dir);
         if (ambiguous) { ambiguous = false; throw Error("polling failed after accepted shutdown"); }
@@ -146,6 +160,14 @@ test("real-listener confirmation restores online/offline state after activation 
     if (scenario === "success") {
       assert.match(saved, /https:\/\/example.com\/changed/);
       await connectionLifecycle.verify(scope.dir);
+    } else if (scenario === "shutdown-delayed") {
+      assert.equal((await confirmed.json()).code, "restore_failed");
+      assert.equal(saved, f.original);
+      assert.equal(starts, 0);
+      assert.ok(releaseShutdown);
+      releaseShutdown();
+      await delayedClose;
+      assert.equal(await connectionLifecycle.state(scope.dir), "offline");
     } else {
       assert.equal((await confirmed.json()).code, "activation_failed_restored", scenario);
       assert.equal(saved, f.original, scenario);
