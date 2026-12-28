@@ -1,0 +1,148 @@
+import { createInterface } from "node:readline/promises";
+import { Writable } from "node:stream";
+import { Ajv } from "@modelcontextprotocol/client/validators/ajv";
+import type { Config } from "./config.js";
+import type { Source } from "./managed-sources.js";
+import { ManagedError } from "./managed-error.js";
+import { applyOAuthBindings, type OAuthBinding } from "./oauth-resolver.js";
+import { connectCatalog, listCatalog, type CatalogTool } from "./upstream-catalog.js";
+
+type Approval = { server: string; tool: string };
+type Probe = Approval & { arguments: Record<string, unknown> };
+export type PickerSelection = { approvals: Approval[]; probe: Probe };
+export type PickerSelections = Map<Source["scopes"][number], PickerSelection>;
+type Scope = { source: Source; scope: Source["scopes"][number] };
+const safe = (value: unknown) => String(value ?? "").replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, " ").slice(0, 160);
+class PickerCancelled extends ManagedError { constructor() { super("Setup cancelled; provider files unchanged."); } }
+
+export async function pickScopes(scopes: Scope[], bindings: OAuthBinding[]): Promise<PickerSelections> {
+  let hidden = false;
+  const output = new Writable({ write(chunk, _encoding, callback) { if (!hidden) process.stdout.write(chunk); callback(); } });
+  const reader = createInterface({ input: process.stdin, output, terminal: true });
+  const abort = new AbortController();
+  const interrupt = () => abort.abort();
+  process.once("SIGINT", interrupt);
+  reader.on("SIGINT", interrupt);
+  reader.on("close", interrupt);
+  const ask = async (message: string, secret = false) => {
+    if (abort.signal.aborted) throw new PickerCancelled();
+    let answer: string;
+    try {
+      if (secret) { process.stdout.write(message); hidden = true; }
+      answer = await reader.question(secret ? "" : message, { signal: abort.signal });
+    } catch { throw new PickerCancelled(); }
+    finally { if (secret) { hidden = false; process.stdout.write("\n"); } }
+    if (!answer.length) throw new PickerCancelled();
+    return answer;
+  };
+  const confirm = async (message: string) => {
+    const answer = await ask(message + " [yes/cancel]: ");
+    if (answer.trim().toLowerCase() !== "yes") throw new PickerCancelled();
+  };
+  try {
+    await confirm("Connect to configured MCP servers to discover tools? Stdio servers execute configured commands; no tools will be called during discovery.");
+    const selections: PickerSelections = new Map();
+    for (const { source, scope } of scopes) {
+      console.log(`\nScope ${safe(source.path)} / ${safe(JSON.stringify(scope.path))}`);
+      const scopeBindings = bindings.filter(b => b.source === source.real && JSON.stringify(b.scope) === JSON.stringify(scope.path));
+      const servers: Config["servers"] = applyOAuthBindings(scope.servers, scopeBindings);
+      const catalog: { server: string; tool: CatalogTool }[] = [];
+      for (const [server, spec] of Object.entries(servers)) {
+        let client;
+        try {
+          const signal = AbortSignal.any([abort.signal, AbortSignal.timeout(Math.min(spec.maxTotalTimeoutMs ?? 30_000, 30_000))]);
+          client = await connectCatalog(spec, signal);
+          for (const tool of await listCatalog(client, spec, signal)) catalog.push({ server, tool });
+        } catch {
+          if (abort.signal.aborted) throw new PickerCancelled();
+          throw new ManagedError(`Catalog connection, authentication or discovery failed for ${safe(server)}; check upstream availability and credentials. Provider files unchanged.`);
+        } finally { if (client) await client.close().catch(() => {}); }
+      }
+      if (!catalog.length) throw new ManagedError("Catalog is empty for this scope; provider files unchanged.");
+      for (const [index, item] of catalog.entries()) console.log(`${index + 1}. ${safe(item.server)} / ${safe(item.tool.name)} — ${safe(item.tool.description)} (readOnlyHint: ${item.tool.annotations?.readOnlyHint === true ? "true" : "not asserted"})`);
+      console.log("Annotations are advisory. Selected tools grant real authority and may have side effects. Unselected tools are inaccessible.");
+      let chosen: number[] = [];
+      while (!chosen.length) {
+        const answer = await ask("Select read capabilities (numbers and ranges, e.g. 1,3-5; blank cancels): ");
+        const numbers = new Set<number>();
+        let valid = true;
+        for (const part of answer.split(",")) {
+          const match = /^\s*(\d+)(?:\s*-\s*(\d+))?\s*$/.exec(part);
+          if (!match) { valid = false; break; }
+          const start = Number(match[1]), end = Number(match[2] ?? match[1]);
+          if (start < 1 || end < start || end > catalog.length) { valid = false; break; }
+          for (let n = start; n <= end; n++) numbers.add(n - 1);
+        }
+        if (valid) chosen = [...numbers]; else console.log("Invalid selection; enter listed numbers or ranges.");
+      }
+      const approvals = chosen.map(n => ({ server: catalog[n].server, tool: catalog[n].tool.name }));
+      await confirm(`Grant these ${approvals.length} exact capabilities in this scope? They may have side effects.`);
+      for (const [i, n] of chosen.entries()) console.log(`${i + 1}. ${safe(catalog[n].server)} / ${safe(catalog[n].tool.name)}`);
+      let selected = -1;
+      while (selected < 0) {
+        const answer = await ask("Choose a selected tool for the required smoke probe: ");
+        const n = Number(answer);
+        if (Number.isInteger(n) && n >= 1 && n <= chosen.length) selected = chosen[n - 1]; else console.log("Enter a listed number.");
+      }
+      const item = catalog[selected], schema = item.tool.inputSchema;
+      let validate;
+      try { validate = new Ajv({ strict: false, allErrors: true }).compile(schema); }
+      catch { throw new ManagedError("Unsupported tool input schema; provider files unchanged. Use an explicitly validated --read-probe."); }
+      const properties = schema.properties && typeof schema.properties === "object" ? schema.properties : {};
+      const required = Array.isArray(schema.required) ? schema.required : [];
+      console.log("Argument fields (values are hidden; use :json for a complete object):");
+      for (const [name, raw] of Object.entries(properties).slice(0, 100)) {
+        const prop = raw && typeof raw === "object" ? raw as Record<string, unknown> : {};
+        console.log(`  ${safe(name)}: ${safe(prop.type ?? "JSON")} ${required.includes(name) ? "required" : "optional"}`);
+      }
+      for (const name of required.slice(0, 100)) if (typeof name === "string" && !Object.hasOwn(properties, name)) console.log(`  ${safe(name)}: JSON required (use :json)`);
+      let args: Record<string, unknown>;
+      while (true) {
+        try {
+          const fields: Record<string, unknown> = {};
+          let entire: unknown;
+          const entries = Object.entries(properties);
+          if (!entries.length) {
+            entire = JSON.parse(await ask("JSON object arguments (hidden; {} for none): ", true));
+          } else {
+            for (const [name, raw] of entries) {
+              const prop = raw && typeof raw === "object" ? raw as Record<string, unknown> : {};
+              const answer = await ask(`${safe(name)} (${safe(prop.type ?? "JSON")}; :json for object${required.includes(name) ? "" : ", :skip to omit"}): `, true);
+              if (answer === ":json") { entire = JSON.parse(await ask("JSON object arguments (hidden): ", true)); break; }
+              if (answer === ":skip" && !required.includes(name)) continue;
+              if (prop.type === "string") {
+                if (answer.startsWith('"')) { const parsed: unknown = JSON.parse(answer); if (typeof parsed !== "string") throw new Error(); fields[name] = parsed; }
+                else fields[name] = answer;
+              } else fields[name] = JSON.parse(answer);
+            }
+          }
+          const parsed = entire === undefined ? fields : entire;
+          if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error();
+          if (!validate(parsed)) {
+            console.log("Arguments do not match the schema; retry or enter :json to supply the complete object.");
+            continue;
+          }
+          args = parsed as Record<string, unknown>;
+          break;
+        } catch (error) {
+          if (error instanceof PickerCancelled) throw error;
+          console.log("Invalid JSON or arguments; retry. Input values are hidden.");
+        }
+      }
+      console.log(`Probe ${safe(item.server)} / ${safe(item.tool.name)}; argument keys: ${safe(Object.keys(args).slice(0, 100).join(", "))}. Values hidden.`);
+      await confirm("Approve running this probe through the managed gateway during setup? The tool may have side effects.");
+      selections.set(scope, { approvals, probe: { server: item.server, tool: item.tool.name, arguments: args } });
+    }
+    console.log("Targets and selected permissions:");
+    for (const { source, scope } of scopes) {
+      console.log(`${safe(source.path)} / ${safe(JSON.stringify(scope.path))}:`);
+      for (const approval of selections.get(scope)!.approvals) console.log(`  ${safe(approval.server)} / ${safe(approval.tool)}`);
+    }
+    console.log("Only selected tools are accessible. Restart providers after setup.");
+    await confirm("Close all providers, editors and other configuration writers before cutover. Confirm they are closed and approve migration.");
+    return selections;
+  } finally {
+    process.off("SIGINT", interrupt);
+    reader.close();
+  }
+}

@@ -15,7 +15,7 @@ import { homedir, platform } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
-import { createInterface } from "node:readline/promises";
+import { pickScopes, type PickerSelections } from "./managed-picker.js";
 import {
   Client,
   StreamableHTTPClientTransport,
@@ -251,6 +251,7 @@ async function makePlan(options: SetupOptions, authBindings: OAuthBinding[]) {
     options.projects,
     false,
     options.sources,
+    !options.dryRun && !options.approvals.length && !!process.stdin.isTTY && !!process.stdout.isTTY,
   );
   const enabledScopes = discovered.sources.flatMap((source) =>
     source.scopes
@@ -259,7 +260,7 @@ async function makePlan(options: SetupOptions, authBindings: OAuthBinding[]) {
   );
   if (options.port + enabledScopes.length - 1 > 65535)
     throw new Error("Not enough ports for managed provider scopes");
-  for (const spec of Object.values(discovered.servers))
+  for (const spec of enabledScopes.flatMap(({ scope }) => Object.values(scope.servers)))
     if (spec.transport === "http") {
       const url = new URL(spec.url);
       const port = Number(url.port || (url.protocol === "https:" ? 443 : 80));
@@ -275,33 +276,17 @@ async function makePlan(options: SetupOptions, authBindings: OAuthBinding[]) {
   for (const approval of allow)
     if (!discovered.servers[approval.server])
       throw new Error(`Unknown approved server: ${approval.server}`);
+  let interactive: PickerSelections | undefined;
   if (!allow.length && !options.dryRun) {
     if (!process.stdin.isTTY || !process.stdout.isTTY)
       throw new ManagedError(
         "Supply at least one explicitly approved read capability with --allow-read SERVER:TOOL",
       );
-    const reader = createInterface({
-      input: process.stdin,
-      output: process.stdout,
-    });
-    try {
-      console.log(
-        `Discovered upstreams: ${Object.keys(discovered.servers).join(", ")}`,
-      );
-      const answer = await reader.question(
-        "Approve one exact read-only capability (SERVER:TOOL; empty to cancel): ",
-      );
-      if (!answer.trim()) throw new Error("Approval cancelled");
-      allow.push(parseApproval(answer.trim()));
-      if (!discovered.servers[allow[0].server])
-        throw new Error("Unknown approved server");
-    } finally {
-      reader.close();
-    }
+    interactive = await pickScopes(enabledScopes, authBindings);
   }
   if (!Object.keys(discovered.servers).length && !options.dryRun)
     throw new Error("No enabled upstream servers found");
-  if (!options.dryRun && !options.acknowledgeWriters)
+  if (!options.dryRun && !options.acknowledgeWriters && !interactive)
     throw new ManagedError(
       "Close providers and editors, then pass --acknowledge-closed-writers; noncooperating writers can overwrite changes",
     );
@@ -339,10 +324,10 @@ async function makePlan(options: SetupOptions, authBindings: OAuthBinding[]) {
   }
   const endpoints = new Map<Source["scopes"][number], ScopePlan>();
   for (const [index, { source, scope }] of enabledScopes.entries()) {
-    const scopeAllow = allow.filter((item) =>
+    const scopeAllow = interactive?.get(scope)?.approvals ?? allow.filter((item) =>
       Object.hasOwn(scope.servers, item.server),
     );
-    const readProbe = options.readProbes.find(
+    const readProbe = interactive?.get(scope)?.probe ?? options.readProbes.find(
       (probe) =>
         Object.hasOwn(scope.servers, probe.server) &&
         scopeAllow.some(
@@ -815,6 +800,7 @@ export async function setup(
         options.projects,
         true,
         options.sources,
+        !options.dryRun && !options.approvals.length && !!process.stdin.isTTY && !!process.stdout.isTTY,
       ),
       options.dir,
     );

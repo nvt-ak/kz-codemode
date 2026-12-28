@@ -4,6 +4,18 @@ A minimal single-user local MCP gateway. It connects configured stdio or Streama
 
 ## Managed setup
 
+Interactive selection (requires a terminal):
+
+```sh
+node dist/cli.js setup --source ~/.omp/agent/mcp.json
+```
+
+The picker asks before connecting to upstream servers, lets you select exact
+capabilities per scope, and confirms a smoke probe and migration. Tool annotations
+are advisory; selected tools can have side effects. For automation, continue to
+supply explicit `--allow-read`, `--read-probe`, and
+`--acknowledge-closed-writers` options as described below.
+
 Managed setup discovers supported OMP, Claude, and Codex MCP configurations and
 explicit project `.mcp.json` files, then migrates enabled entries to a local
 managed gateway. It preserves disabled entries and unrelated configuration.

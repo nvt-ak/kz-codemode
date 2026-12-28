@@ -9,10 +9,8 @@ import {
   Client,
   StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
-import {
-  StdioClientTransport,
-  DEFAULT_INHERITED_ENV_VARS,
-} from "@modelcontextprotocol/client/stdio";
+import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
+import { childEnvironment } from "./upstream-catalog.js";
 import { Server } from "@modelcontextprotocol/server";
 import {
   NodeStreamableHTTPServerTransport,
@@ -49,21 +47,6 @@ const limitsFor = (spec: Limits) => ({
 function requestDeadline(signal: AbortSignal | undefined, ms: number) {
   const deadline = AbortSignal.timeout(ms);
   return signal ? AbortSignal.any([signal, deadline]) : deadline;
-}
-function childEnvironment(spec: {
-  inheritEnv?: string[];
-  env?: Record<string, string>;
-}) {
-  // The SDK merges its own defaults first; undefined removes unwanted keys at spawn.
-  const env: Record<string, string | undefined> = Object.fromEntries(
-    DEFAULT_INHERITED_ENV_VARS.map((key) => [key, undefined]),
-  );
-  for (const key of ["PATH", ...(spec.inheritEnv ?? [])]) {
-    const value = process.env[key];
-    if (value !== undefined) env[key] = value;
-  }
-  // Node's spawn accepts undefined to omit keys; SDK's public type is narrower.
-  return { ...env, ...spec.env } as Record<string, string>;
 }
 const publicName = (server: string, tool: string) =>
   `t_${createHash("sha256")

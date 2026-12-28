@@ -1109,7 +1109,7 @@ test("interactive setup approval uses a real terminal and cancellation leaves co
     const source = join(home, ".omp/agent/mcp.json");
     const original = JSON.stringify({ mcpServers: { a: { command: "node" } } });
     await writeFile(source, original);
-    const script = `set timeout 10\nspawn $env(NODE_BINARY) $env(CLI_PATH) setup\nexpect "Approve one exact read-only capability"\nsend "\\r"\nexpect eof\nset result [wait]\nexit [lindex $result 3]\n`;
+    const script = `set timeout 10\nspawn $env(NODE_BINARY) $env(CLI_PATH) setup\nexpect "Connect to configured MCP servers"\nsend "\\r"\nexpect eof\nset result [wait]\nexit [lindex $result 3]\n`;
     const result = spawnSync("/usr/bin/expect", ["-c", script], {
       encoding: "utf8",
       env: {
@@ -1122,7 +1122,7 @@ test("interactive setup approval uses a real terminal and cancellation leaves co
     });
     assert.match(
       result.stdout,
-      /Approve one exact read-only capability/,
+      /Connect to configured MCP servers/,
       result.stderr,
     );
     assert.notEqual(result.status, 0, result.stdout);

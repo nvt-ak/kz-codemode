@@ -41,6 +41,7 @@ export async function discoverSources(
   projects: string[] = [],
   allowManaged = false,
   selected: string[] = [],
+  scoped = false,
 ): Promise<Discovery> {
   const candidates: {
     path: string;
@@ -289,7 +290,7 @@ export async function discoverSources(
                 )
               : child,
           );
-        if (servers[name] && canonical(servers[name]) !== canonical(parsedSpec))
+        if (!scoped && servers[name] && canonical(servers[name]) !== canonical(parsedSpec))
           throw new DiscoveryError("Conflicting server name", {
             path: candidate.path,
             server: name,
