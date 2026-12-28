@@ -13,7 +13,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { homedir, platform } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { pickScopes, type PickerSelections } from "./managed-picker.js";
@@ -25,6 +25,7 @@ import * as TOML from "@iarna/toml";
 import { stringify as yaml } from "yaml";
 import { loadConfig, type Config } from "./config.js";
 import { startGateway } from "./gateway.js";
+import { createPolicySnapshot } from "./policy.js";
 import { verifyIsolationProfileGate } from "./execution/profile-gate.js";
 import {
   discoverSources,
@@ -102,6 +103,7 @@ type ScopePlan = {
   controlToken: string;
   config: Config;
   readProbe?: SetupOptions["readProbe"];
+  label: string;
 };
 type SetupSeam = {
   prepare: (config: Config, options: SetupOptions) => Promise<Runtime>;
@@ -368,6 +370,7 @@ async function makePlan(options: SetupOptions, authBindings: OAuthBinding[]) {
     );
     endpoints.set(scope, {
       dir: join(options.dir, "scopes", String(index)),
+      label: [basename(source.path), ...scope.path].join(" / "),
       port: options.port + index,
       providerToken: randomBytes(32).toString("hex"),
       controlToken: randomBytes(32).toString("hex"),
@@ -1041,9 +1044,10 @@ export async function setup(
       JSON.stringify({
         version: 2,
         scopes: plan.scopes.map(
-          ({ dir, port, providerToken, controlToken }) => ({
+          ({ dir, port, label, providerToken, controlToken }) => ({
             dir,
             port,
+            label,
             providerToken,
             controlToken,
           }),
@@ -1166,7 +1170,14 @@ export async function serveManaged(dir: string) {
       {
         managed: true,
         managedToken: runtime.providerToken,
-        managedControl: { token: runtime.token, shutdown },
+        managedControl: {
+          token: runtime.token,
+          shutdown,
+          ...(runtime.generation ? { policy: { dir, runtime: {
+            version: runtime.version, port: runtime.port, token: runtime.token,
+            generation: runtime.generation, pid: runtime.pid,
+          } } } : {}),
+        },
         sandbox: { image: runtime.image, expectedImageId: runtime.imageId },
         oauthDirectory: oauthDefaultDirectory(),
       },
@@ -1194,9 +1205,12 @@ async function checkScope(dir: string) {
   if (health.status !== 204)
     throw new Error("Managed gateway ownership could not be verified");
   const config = await loadConfig(join(dir, "gateway.yaml"));
+  if (config.policy.revision && health.headers.get("x-kz-policy-version") !== createPolicySnapshot(config.policy).version)
+    throw new ManagedError("Managed live policy does not match the stored policy");
+  // Dashboard-managed selections may intentionally reference tools temporarily absent from the catalog.
   await probe(
     runtime.port,
-    config.policy.allow,
+    config.policy.revision ? [] : config.policy.allow.filter(({ server }) => !config.policy.paused?.includes(server)),
     undefined,
     runtime.providerToken,
   );

@@ -14,6 +14,7 @@ import { OAuthStore, StoredOAuthProvider } from "./oauth.js";
 import { loginOAuth, openAuthorization } from "./oauth-login.js";
 import { previewImport } from "./import.js";
 import { startGateway } from "./gateway.js";
+import { launchManager } from "./manager.js";
 import {
   doctor,
   managedDirectory,
@@ -148,6 +149,7 @@ Commands:
     [--allow-read SERVER:TOOL]... [--read-probe JSON]...
 
   update
+  manage
   doctor
   rollback
 
@@ -160,6 +162,11 @@ Commands:
   if (args[0] === "setup") {
     const options = parseSetupArguments(args.slice(1));
     await setup(options);
+    return;
+  }
+  if (args[0] === "manage") {
+    if (args.length !== 1) throw new Error("Unexpected options");
+    await launchManager(managedDirectory());
     return;
   }
   if (args[0] === "update") {

@@ -79,6 +79,22 @@ provider files, policy and credentials unchanged, updates all managed scopes, an
 restores their previous runtime releases if cutover fails. Reconnect MCP clients
 after completion. `setup` on an active migration does not upgrade its runtime.
 
+Run `kz-codemode manage` to open the local browser permission editor. Select an
+existing managed scope, review exact tool grants or pause a server, then review
+**Pending changes** and choose **Save / Apply**. Pausing denies new calls to that
+server without deleting its tool selections. Resuming restores those selections;
+calls already dispatched are not interrupted. Catalog entries and read-only
+annotations do not grant access. The editor does not add upstreams or manage credentials.
+
+The editor reports **Applied** only after the live gateway verifies the saved
+policy. If a conflict or timeout leaves an apply unconfirmed, reload saved policy
+before retrying; a lost response does not mean the write was undone. Changes
+survive a gateway restart and `update`; `rollback` still restores the original
+provider files and stops the managed gateways. A running older gateway without
+manager support requires a separate `kz-codemode update`; the editor never updates
+or starts a gateway. Keep the temporary browser link private and close the editor's
+listener with Ctrl+C in the terminal that launched it.
+
 `doctor` checks migration and gateway readiness. `rollback` restores backed-up
 originals when the managed files have not changed; reconnect MCP clients after
 migration or rollback. The private managed directory contains backups and
