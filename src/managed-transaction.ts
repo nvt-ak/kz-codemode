@@ -18,9 +18,10 @@ import { ManagedError } from "./managed-error.js";
 const hash = (data: string) => createHash("sha256").update(data).digest("hex");
 export type MigrationEntry = {
   path: string;
-  original: string;
+  original: string | null;
   replacement: string;
   mode: number;
+  replacementMode?: number;
 };
 type SavedEntry = {
   path: string;
@@ -29,6 +30,7 @@ type SavedEntry = {
   after: string;
   mode: number;
   intent?: boolean;
+  created?: boolean;
 };
 type Manifest = {
   version: 1;
@@ -41,7 +43,7 @@ async function atomic(
   path: string,
   data: string,
   mode: number,
-  expected?: string,
+  expected?: string | null,
   beforeCompare?: () => Promise<void>,
   replace = rename,
 ) {
@@ -89,8 +91,14 @@ async function manifestRead(dir: string): Promise<Manifest> {
     throw new Error("Invalid migration manifest");
   return value as Manifest;
 }
-async function current(path: string) {
-  const info = await lstat(path);
+async function current(path: string): Promise<string | null> {
+  let info;
+  try {
+    info = await lstat(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
   if (!info.isFile() || info.isSymbolicLink())
     throw new Error(`Not a regular file: ${path}`);
   return readFile(path, "utf8");
@@ -130,7 +138,8 @@ export async function applyMigration(
   const entries: SavedEntry[] = inputs.map((entry, index) => ({
     path: entry.path,
     backup: join(backupDir, `${index}.bak`),
-    before: hash(entry.original),
+    before: hash(entry.original ?? ""),
+    ...(entry.original === null ? { created: true } : {}),
     after: hash(entry.replacement),
     mode: entry.mode,
   }));
@@ -145,7 +154,7 @@ export async function applyMigration(
   for (const [index, entry] of inputs.entries()) {
     const backup = await open(entries[index].backup, "wx", 0o600);
     try {
-      await backup.writeFile(entry.original);
+      await backup.writeFile(entry.original ?? "");
       await backup.sync();
     } finally {
       await backup.close();
@@ -159,14 +168,14 @@ export async function applyMigration(
   }
   try {
     for (const [index, entry] of inputs.entries()) {
-      if (hash(await current(entry.path)) !== entries[index].before)
+      if ((await current(entry.path)) !== entry.original)
         throw new Error(`Concurrent edit: ${entry.path}`);
       entries[index].intent = true;
       await manifestWrite(dir, manifest);
       await atomic(
         entry.path,
         entry.replacement,
-        0o600,
+        entry.replacementMode ?? 0o600,
         entry.original,
         beforeCompare && (() => beforeCompare(index)),
         replace,
@@ -198,10 +207,19 @@ async function restore(
     )
       continue;
     try {
-      const digest = hash(await current(entry.path));
-      if (digest === entry.before) continue;
-      if (digest !== entry.after) {
+      const value = await current(entry.path);
+      if (entry.created ? value === null : value !== null && hash(value) === entry.before) continue;
+      if (value === null || hash(value) !== entry.after) {
         conflicts.push(entry.path);
+        continue;
+      }
+      if (entry.created) {
+        await beforeCompare?.(entry.path);
+        if ((await current(entry.path)) !== value) {
+          conflicts.push(entry.path);
+          continue;
+        }
+        await rm(entry.path);
         continue;
       }
       const backup = await readFile(entry.backup, "utf8");
@@ -210,7 +228,7 @@ async function restore(
         continue;
       }
       const managed = await current(entry.path);
-      if (hash(managed) !== entry.after) {
+      if (managed === null || hash(managed) !== entry.after) {
         conflicts.push(entry.path);
         continue;
       }
@@ -281,7 +299,8 @@ export async function verifyActiveMigration(
     throw new ManagedError("Migration is not active; use rollback");
   await verifySelection(manifest, selected);
   for (const entry of manifest.entries) {
-    if (hash(await current(entry.path)) !== entry.after)
+    const value = await current(entry.path);
+    if (value === null || hash(value) !== entry.after)
       throw new Error(`Managed provider was edited: ${entry.path}`);
   }
 }

@@ -8,7 +8,13 @@ import { once } from "node:events";
 import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ensureRuntime, parseSetupArguments, probe, rollback, setup, startOwnedRuntime } from "./managed-setup.js";
+import { ensureRuntime, parseSetupArguments as parseArguments, probe, rollback, setup, startOwnedRuntime } from "./managed-setup.js";
+
+function parseSetupArguments(args: string[], home?: string) {
+  const options = parseArguments(args, home);
+  if (home && !options.projects.length) options.projects = [home];
+  return options;
+}
 import { Server } from "@modelcontextprotocol/server";
 import { NodeStreamableHTTPServerTransport } from "@modelcontextprotocol/node";
 import { randomUUID } from "node:crypto";
@@ -308,7 +314,7 @@ test("setup preserves primary check failure even if cleanup or rollback throws",
   await writeFile(first, JSON.stringify({ mcpServers: { a: { command: "node" } } }));
   const options = parseSetupArguments(["--port", String(await freePort()), "--allow-read", "a:search"], home);
   options.dir = join(root, "managed");
-  options.projects = [];
+  options.projects = [home];
   options.sources = [first];
   options.acknowledgeWriters = true;
   options.readProbes = [{ server: "a", tool: "search", arguments: {} }];

@@ -32,7 +32,13 @@ import { rollbackMigration, withMigrationLock } from "./managed-transaction.js";
 import { installRelease } from "./managed-release.js";
 import { Server } from "@modelcontextprotocol/server";
 import { NodeStreamableHTTPServerTransport } from "@modelcontextprotocol/node";
-import { parseSetupArguments, probe, setup } from "./managed-setup.js";
+import { parseSetupArguments as parseArguments, probe, setup } from "./managed-setup.js";
+
+function parseSetupArguments(args: string[], home?: string) {
+  const options = parseArguments(args, home);
+  if (home && !options.projects.length) options.projects = [home];
+  return options;
+}
 
 test(
   "installed OAuth runtime logs in using SDK and reads a mapped upstream",

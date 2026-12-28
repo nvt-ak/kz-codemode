@@ -42,6 +42,7 @@ import {
 import { OAuthStore, StoredOAuthProvider } from "./oauth.js";
 import { oauthDefaultDirectory } from "./oauth-store-path.js";
 import { installRelease, verifyRelease } from "./managed-release.js";
+import { planInstructions } from "./managed-instructions.js";
 import { withManagedLock } from "./managed-lock.js";
 import { ManagedError, cleanupWarning, probeError, stage, stageError } from "./managed-error.js";
 import {
@@ -393,6 +394,9 @@ async function makePlan(options: SetupOptions, authBindings: OAuthBinding[]) {
   }
   if (!entries.length && !options.dryRun)
     throw new Error("No provider configurations to migrate");
+  entries.push(
+    ...await planInstructions(options.projects.length ? options.projects : [process.cwd()]),
+  );
   return {
     config: { servers: discovered.servers, policy: { allow } },
     scopes: [...endpoints.values()],

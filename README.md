@@ -31,6 +31,11 @@ managed gateway. It preserves disabled entries and unrelated configuration.
 Each provider/project scope receives its own gateway and credential. Stop MCP
 clients and other configuration writers before running migration or rollback.
 
+Setup also adds a managed kz-codemode usage block to `AGENTS.md` and `CLAUDE.md`
+in each `--project` directory (or the current directory when none is supplied).
+Existing content outside that block is preserved. Dry-run previews these paths
+without writing; rollback restores existing files and removes files setup created.
+
 Prerequisites: Node 22 or later, a working Docker daemon, and a host matching the
 approved sandbox isolation profile. The native `fs-ext` dependency needs a C++
 build toolchain and must be built for the Node version and architecture running
@@ -172,6 +177,12 @@ return { item, item2 };
 ```
 
 `mcp.text(res)` joins text content of a raw MCP tool envelope; `mcp.json(res)` parses it. Tool errors (`isError: true`) throw catchable errors recorded as warnings, so `try/catch` can continue with partial output; policy denials, malformed calls, and quota errors are fatal. The final result must be a JSON value — functions, symbols, bigint, cyclic structures, non-finite numbers, and nested `undefined` are rejected explicitly. Statically known literal `mcp.call` targets are policy-checked by AST preflight before any container starts (all denied tools are reported together with exact `configSuggestions`, and policy is never mutated); computed targets are checked again by the broker immediately before dispatch. After an operator policy hot reload (`SIGHUP`), rerunning `execute` in the same MCP session starts fresh from the beginning — results are never resumed or auto-retried. Sizes are bounded (code/arguments 64 KiB each; default quotas: 32 calls, concurrency 4, 256 KiB per result, 512 KiB aggregate, 256 KiB final output, 64 KiB trace). The trace returned to the model contains per-call server/tool, status, duration and output byte counts plus a policy-version summary — no arguments or result payloads. That trace is model-visible overhead: on the T09 benchmark workload it measured ~610 proxy tokens per execute envelope, a key reason the S2 token gate missed. Stale labeled containers from a killed gateway are reported at startup and removed only manually (see [operations](docs/operations.md)).
+
+Caught tool errors expose `message` (upstream text when present), `code`, `callId`,
+and `details` with text `content` and optional `structuredContent`. `_meta`, non-text
+content and host stacks are omitted. Treat upstream diagnostics as potentially
+sensitive: return only what is needed. Trace and warnings retain generic messages,
+not upstream content. Rebuild the sandbox image to apply changes to its error bridge.
 
 ## Read-only configuration preview
 

@@ -55,9 +55,33 @@ async function main() {
               errHandle.dispose();
             }
           } else {
-            const errHandle = context.newString(
-              msg.error?.message || "Tool error",
-            );
+            // Upstream result content is already quota-checked by the broker.
+            // Expose it only to the calling script, never host stack or _meta.
+            const source = msg.error || {};
+            const envelope = source.code === "TOOL_ERROR" && source.details?.isError === true
+              ? source.details
+              : undefined;
+            const content = Array.isArray(envelope?.content)
+              ? envelope.content.filter((item) => item?.type === "text" && typeof item.text === "string")
+                  .map((item) => ({ type: "text", text: item.text }))
+              : [];
+            const text = content.map((item) => item.text).join("\n");
+            const diagnostic = {
+              code: source.code,
+              message: text || source.message || "Tool error",
+              callId: source.callId || msg.callId,
+              ...(envelope ? { details: {
+                isError: true,
+                content,
+                ...(envelope.structuredContent !== undefined
+                  ? { structuredContent: envelope.structuredContent } : {}),
+              } } : {}),
+            };
+            const evalRes = context.evalCode(`(() => {
+              const data = JSON.parse(${JSON.stringify(JSON.stringify(diagnostic))});
+              return Object.assign(new Error(data.message), data);
+            })()`);
+            const errHandle = context.unwrapResult(evalRes);
             promise.reject(errHandle);
             errHandle.dispose();
           }

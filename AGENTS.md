@@ -23,3 +23,13 @@ Gate B — Before delegated work, validate the authorized orchestration interfac
 
 Gate C — Declare a proportionate review plan before work. Pin the candidate, retain actual scoped check results, obtain independent Peer review when required, and have the named Lead adjudicate findings. Author self-report or Supervisor review is not independent Peer review. Keep worker completion, passing checks, Lead technical acceptance and Human acceptance distinct; missing evidence stays pending.
 <!-- kz-suv:end -->
+
+## MCP qua kz-codemode
+
+- Dùng tool `search` của MCP server `kz-codemode` để tìm upstream tool và đọc input schema trước khi gọi. Tên hiển thị có thể có prefix tùy MCP client.
+- Dùng `execute` của cùng server để gọi `await mcp.call(server, tool, arguments)`. Truyền dữ liệu qua `args`, không ghép input không tin cậy vào code.
+- Lấy tên server/tool và arguments từ kết quả search; không đoán tên hoặc schema.
+- Chỉ gọi tool được cấp quyền. Quyền gateway không thay thế sự cho phép của Human đối với thao tác ghi, xóa hoặc có side effect; `readOnlyHint` chỉ là gợi ý từ upstream.
+- Với truy vấn danh sách, dùng filter và pagination nhỏ theo đúng schema. Chỉ return dữ liệu cần thiết; nếu chỉ cần xác nhận thành công, dùng `await mcp.call(...); return true;` thay vì trả toàn bộ response.
+- Không đọc config/token hoặc gọi trực tiếp upstream để vượt gateway. Công việc bảo trì gateway/config chỉ thực hiện trong phạm vi Human đã cho phép; không in credential.
+- Khi gặp lỗi quota, policy hoặc auth, báo mã lỗi và metadata an toàn. Không tự tăng quyền/giới hạn, đổi credential hoặc bỏ qua kiểm tra.

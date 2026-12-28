@@ -22,12 +22,18 @@ import {
 } from "./managed-transaction.js";
 import {
   doctor,
-  parseSetupArguments,
+  parseSetupArguments as parseArguments,
   rollback,
   setup,
 } from "./managed-setup.js";
 import type { SetupOptions } from "./managed-setup.js";
 import type { Config } from "./config.js";
+
+function parseSetupArguments(args: string[], home?: string): SetupOptions {
+  const options = parseArguments(args, home);
+  if (home && !options.projects.length) options.projects = [home];
+  return options;
+}
 
 test("active migration dry-run validates the selected source set", async () => {
   const home = await mkdtemp(join(tmpdir(), "active-selector-"));

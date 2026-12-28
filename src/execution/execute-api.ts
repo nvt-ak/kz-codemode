@@ -28,7 +28,7 @@ export const EXECUTE_TOOL_DEFINITION = {
     "Passed `arguments` are available as `args`. Helpers: `mcp.text(res)` joins text content and `mcp.json(res)` parses it, extracting data from raw MCP tool envelopes returned by `mcp.call`.",
     "Example: `const r = await mcp.call('s', 't', { q: args.q }); return mcp.json(r);`",
     "Return only a JSON value (no functions, symbols, bigint, cyclic, non-finite, or nested undefined values); unsupported values fail the execution explicitly.",
-    "Tool errors (`isError: true`) can be caught with `try/catch` (recorded as warnings); policy denials, malformed calls, and quota errors are fatal and are never auto-granted or retried.",
+    "Tool errors (`isError: true`) can be caught with `try/catch`: error.message contains upstream text, error.code and error.callId identify the failure, and error.details contains text content and structuredContent (not _meta or host stack). Return only necessary diagnostics; upstream content may be sensitive. Warnings omit upstream details. Policy denials, malformed calls, and quota errors are fatal and are never auto-granted or retried.",
   ].join(" "),
   inputSchema: {
     type: "object" as const,

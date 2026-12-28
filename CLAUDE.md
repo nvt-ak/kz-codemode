@@ -23,3 +23,7 @@ Gate B — Before delegated work, validate the authorized orchestration interfac
 
 Gate C — Declare a proportionate review plan before work. Pin the candidate, retain actual scoped check results, obtain independent Peer review when required, and have the named Lead adjudicate findings. Author self-report or Supervisor review is not independent Peer review. Keep worker completion, passing checks, Lead technical acceptance and Human acceptance distinct; missing evidence stays pending.
 <!-- kz-suv:end -->
+
+## MCP qua kz-codemode
+
+Đọc và tuân thủ mục **MCP qua kz-codemode** trong [AGENTS.md](AGENTS.md) của repo này. Đây là nguồn hướng dẫn chính cho việc tìm và gọi upstream tools qua gateway; không duy trì một bản sao riêng tại đây.
