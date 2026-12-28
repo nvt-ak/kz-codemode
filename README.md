@@ -11,7 +11,10 @@ node dist/cli.js setup --source ~/.omp/agent/mcp.json
 ```
 
 The picker asks before connecting to upstream servers, lets you select exact
-capabilities per scope, and confirms a smoke probe and migration. Discovery has a
+capabilities per scope, and confirms a smoke probe and migration. Use arrow keys
+and Enter for argument options; typed values and full JSON are hidden. Optional
+fields can be skipped, and Advanced full JSON supplies the complete argument
+object. Discovery has a
 120-second per-server default deadline; use `--discovery-timeout-ms MS` to override
 it (1–900000 ms) for slow-starting servers. This affects setup discovery only; it
 does not change gateway request timeouts or use upstream runtime timeout settings. Tool annotations

@@ -43,7 +43,13 @@ import { OAuthStore, StoredOAuthProvider } from "./oauth.js";
 import { oauthDefaultDirectory } from "./oauth-store-path.js";
 import { installRelease, verifyRelease } from "./managed-release.js";
 import { withManagedLock } from "./managed-lock.js";
-import { ManagedError } from "./managed-error.js";
+import {
+  ManagedError,
+  cleanupWarning,
+  probeError,
+  stage,
+  stageError,
+} from "./managed-error.js";
 import {
   applyMigration,
   migrationState,
@@ -437,8 +443,8 @@ export async function probe(
         !found[0].permission?.allowed ||
         !found[0].inputSchema
       )
-        throw new Error(
-          `Approved tool unavailable: ${identity.server}:${identity.tool}`,
+        throw new ManagedError(
+          "Managed setup catalog verification failed: approved tool unavailable",
         );
     }
     if (readProbe) {
@@ -449,13 +455,18 @@ export async function probe(
           arguments: readProbe,
         },
       });
-      if (result.isError)
-        throw new Error("Approved read dispatch smoke failed");
+      if (result.isError) throw probeError(readProbe.server, readProbe.tool);
       const content = result.content as Array<{ type: string; text?: string }>;
       let execution: {
         status?: string;
+        error?: { code?: unknown };
         trace?: {
-          records?: Array<{ server?: string; tool?: string; status?: string }>;
+          records?: Array<{
+            server?: string;
+            tool?: string;
+            status?: string;
+            error?: { code?: unknown };
+          }>;
         };
       };
       try {
@@ -463,9 +474,7 @@ export async function probe(
           content.find((item) => item.type === "text")?.text ?? "",
         );
       } catch {
-        throw new Error(
-          "Approved read dispatch smoke returned an invalid execution result",
-        );
+        throw probeError(readProbe.server, readProbe.tool);
       }
       if (
         execution.status !== "succeeded" ||
@@ -476,8 +485,16 @@ export async function probe(
             record.status === "success",
         )
       ) {
-        throw new Error(
-          "Approved read dispatch smoke did not verify the requested upstream call",
+        const record = execution.trace?.records?.find(
+          (entry) =>
+            entry.server === readProbe.server &&
+            entry.tool === readProbe.tool &&
+            entry.status === "error",
+        );
+        throw probeError(
+          readProbe.server,
+          readProbe.tool,
+          record?.error?.code ?? execution.error?.code,
         );
       }
     }
@@ -489,17 +506,20 @@ async function prepare(
   config: Config,
   options: SetupOptions,
 ): Promise<Runtime> {
-  const release = await installRelease(
-    packageRoot,
-    join(options.dir, "..", "..", "releases"),
+  const release = await stage("release installation", () =>
+    installRelease(packageRoot, join(options.dir, "..", "..", "releases")),
   );
-  await verifyRelease(release.path, release.digest, process.versions.modules);
+  await stage("release verification", () =>
+    verifyRelease(release.path, release.digest, process.versions.modules),
+  );
   const releaseImage = `${image}-${release.digest}`;
   const iidFile = join(
     options.dir,
     `image-${randomBytes(16).toString("hex")}.iid`,
   );
   let imageId: string;
+  let buildFailure: ManagedError | undefined;
+  console.error("Managed setup: Docker build...");
   try {
     const built = spawnSync(
       "docker",
@@ -521,14 +541,27 @@ async function prepare(
       );
     imageId = (await readFile(iidFile, "utf8")).trim();
     if (!/^sha256:[0-9a-f]{64}$/.test(imageId))
-      throw new Error("Sandbox image build returned an invalid image ID");
+      throw new ManagedError(
+        "Sandbox image build returned an invalid image ID",
+      );
+  } catch (error) {
+    buildFailure = stageError("Docker build", error);
+    throw buildFailure;
   } finally {
-    await rm(iidFile, { force: true });
+    try {
+      await rm(iidFile, { force: true });
+    } catch (error) {
+      if (buildFailure)
+        throw cleanupWarning(buildFailure, "Docker build cleanup");
+      throw stageError("Docker build cleanup", error);
+    }
   }
-  const gate = await verifyIsolationProfileGate({
-    image: imageId,
-    expectedImageId: imageId,
-  });
+  const gate = await stage("isolation profile verification", () =>
+    verifyIsolationProfileGate({
+      image: imageId,
+      expectedImageId: imageId,
+    }),
+  );
   if (!gate.approved)
     throw new ManagedError("Docker sandbox isolation profile not approved");
   await chmod(options.dir, 0o700);
@@ -555,7 +588,10 @@ async function prepare(
     join(options.dir, "desired.json"),
     JSON.stringify(desired),
   );
-  await verifyRelease(release.path, release.digest, process.versions.modules);
+  await stage("release verification", () =>
+    verifyRelease(release.path, release.digest, process.versions.modules),
+  );
+  console.error("Managed setup: runtime launch and readiness...");
   const child = spawn(
     process.execPath,
     [
@@ -566,7 +602,7 @@ async function prepare(
     ],
     { detached: true, stdio: ["pipe", "ignore", "ignore"] },
   );
-  if (!child.pid) throw new Error("Unable to launch managed gateway");
+  if (!child.pid) throw new ManagedError("Managed setup runtime launch failed");
   const runtime = { ...desired, pid: child.pid };
   try {
     child.stdin.end(`${generation}\n`);
@@ -579,11 +615,13 @@ async function prepare(
         if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
       }
       if (ready === String(child.pid)) {
-        await probe(
-          options.port,
-          options.approvals,
-          options.readProbe,
-          runtime.providerToken,
+        await stage("catalog or read probe", () =>
+          probe(
+            options.port,
+            options.approvals,
+            options.readProbe,
+            runtime.providerToken,
+          ),
         );
         return runtime;
       }
@@ -593,15 +631,29 @@ async function prepare(
     }
     throw new Error("Managed gateway readiness timeout");
   } catch (error) {
-    await withManagedLock(options.dir, "ownership.lock", () =>
-      rm(join(options.dir, "desired.json"), { force: true }),
-    );
+    let failure = stageError("runtime launch or readiness", error);
     try {
-      await stop(runtime);
+      try {
+        await stop(runtime);
+      } catch (cleanup) {
+        if (
+          !(
+            cleanup instanceof TypeError &&
+            cleanup.cause &&
+            typeof cleanup.cause === "object" &&
+            "code" in cleanup.cause &&
+            cleanup.cause.code === "ECONNREFUSED"
+          )
+        )
+          throw cleanup;
+      }
+      await withManagedLock(options.dir, "ownership.lock", () =>
+        rm(join(options.dir, "desired.json"), { force: true }),
+      );
     } catch {
-      /* listener may not have started */
+      failure = cleanupWarning(failure, "runtime shutdown");
     }
-    throw error;
+    throw failure;
   }
 }
 export async function ensureRuntime(
@@ -1046,51 +1098,64 @@ export async function setup(
           }),
         );
       }
-      await applyMigration(
-        options.dir,
-        plan.entries,
-        undefined,
-        seam.beforeCompare,
-        seam.replace,
-        plan.selection,
+      await stage("source comparison and cutover", () =>
+        applyMigration(
+          options.dir,
+          plan.entries,
+          undefined,
+          seam.beforeCompare,
+          seam.replace,
+          plan.selection,
+        ),
       );
       if (seam.check || seam === production) {
         try {
           await (seam.check ?? checkManaged)(options.dir);
         } catch (error) {
-          await rollbackMigration(options.dir);
-          throw error;
+          const primary = stageError("post-cutover verification", error);
+          try {
+            await rollbackMigration(options.dir);
+          } catch {
+            throw cleanupWarning(primary, "rollback");
+          }
+          throw primary;
         }
       }
     } catch (error) {
-      let journalExists = false;
+      let failure = stageError("preparation", error);
       try {
-        await lstat(join(options.dir, "manifest.json"));
-        journalExists = true;
-      } catch (missing) {
-        if ((missing as NodeJS.ErrnoException).code !== "ENOENT") throw missing;
-      }
-      if (
-        !journalExists ||
-        (await migrationState(options.dir)) === "rolled-back"
-      ) {
-        const stopped = await stopScopes(options.dir, seam.stop);
-        for (const runtime of runtimes.reverse()) {
-          if (
-            seam !== production &&
-            !stopped.has(`${runtime.port}:${runtime.token}`)
-          )
-            await seam.stop(runtime);
+        let journalExists = false;
+        try {
+          await lstat(join(options.dir, "manifest.json"));
+          journalExists = true;
+        } catch (missing) {
+          if ((missing as NodeJS.ErrnoException).code !== "ENOENT")
+            throw missing;
         }
-        if (!journalExists) {
-          await rm(join(options.dir, "scopes"), {
-            recursive: true,
-            force: true,
-          });
-          await rm(preparation, { force: true });
+        if (
+          !journalExists ||
+          (await migrationState(options.dir)) === "rolled-back"
+        ) {
+          const stopped = await stopScopes(options.dir, seam.stop);
+          for (const runtime of runtimes.reverse()) {
+            if (
+              seam !== production &&
+              !stopped.has(`${runtime.port}:${runtime.token}`)
+            )
+              await seam.stop(runtime);
+          }
+          if (!journalExists) {
+            await rm(join(options.dir, "scopes"), {
+              recursive: true,
+              force: true,
+            });
+            await rm(preparation, { force: true });
+          }
         }
+      } catch {
+        failure = cleanupWarning(failure, "runtime or preparation cleanup");
       }
-      throw error;
+      throw failure;
     }
   });
   console.log(

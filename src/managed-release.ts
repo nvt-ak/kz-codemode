@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { chmod, cp, lstat, mkdir, open, readFile, readdir, readlink, realpath, rename, rm } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative as relativePath } from "node:path";
+import { ManagedError, cleanupWarning, stageError } from "./managed-error.js";
 
 const assets = ["dist", "node_modules", "package.json", "sandbox/Dockerfile", "sandbox/package.json", "sandbox/package-lock.json", "sandbox/runner.js"];
 
@@ -48,8 +49,8 @@ async function protect(path: string): Promise<void> {
 }
 
 export async function verifyRelease(path: string, digest: string, nodeAbi: string): Promise<void> {
-  if (nodeAbi !== process.versions.modules) throw new Error("Managed runtime Node ABI changed; rebuild dependencies and reinstall the managed release");
-  if (!/^[0-9a-f]{64}$/.test(digest) || await fingerprint(path) !== digest) throw new Error("Installed release integrity check failed; rebuild dependencies and reinstall the managed release");
+  if (nodeAbi !== process.versions.modules) throw new ManagedError("Managed runtime Node ABI changed; rebuild dependencies and reinstall the managed release");
+  if (!/^[0-9a-f]{64}$/.test(digest) || await fingerprint(path) !== digest) throw new ManagedError("Installed release integrity check failed; rebuild dependencies and reinstall the managed release");
 }
 
 /** Publish a private, content-addressed release without mutating existing releases. */
@@ -57,6 +58,7 @@ export async function installRelease(source: string, root: string) {
   await mkdir(root, { recursive: true, mode: 0o700 });
   const stage = join(root, `.stage-${randomBytes(16).toString("hex")}`);
   await mkdir(stage, { mode: 0o700 });
+  let failure: unknown;
   try {
     for (const asset of assets) {
       await mkdir(dirname(join(stage, asset)), { recursive: true, mode: 0o700 });
@@ -74,8 +76,16 @@ export async function installRelease(source: string, root: string) {
     const parent = await open(root, "r");
     try { await parent.sync(); } finally { await parent.close(); }
     return { path: release, digest };
+  } catch (error) {
+    failure = error;
+    throw error;
   } finally {
     try { await unprotect(stage); await rm(stage, { recursive: true, force: true }); }
-    catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+        if (failure !== undefined) throw cleanupWarning(stageError("release installation", failure), "release staging");
+        throw stageError("release staging cleanup", error);
+      }
+    }
   }
 }

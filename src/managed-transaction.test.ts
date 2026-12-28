@@ -559,7 +559,7 @@ test("setup dry run is read-only and failed runtime leaves sources intact", asyn
       ],
       home,
     );
-    await assert.rejects(setup(live, seam), /gate failed/);
+    await assert.rejects(setup(live, seam), /preparation failed/);
     assert.equal(started, true);
     assert.equal(await readFile(path, "utf8"), original);
   } finally {
@@ -684,7 +684,7 @@ test("second provider write failure restores the first and releases prepared run
           });
       },
     };
-    await assert.rejects(setup(options, seam), /injected write failure/);
+    await assert.rejects(setup(options, seam), /source comparison and cutover failed/);
     assert.equal(await readFile(first, "utf8"), a);
     assert.equal(await readFile(second, "utf8"), b);
     const manifest = JSON.parse(
@@ -978,7 +978,7 @@ test("setup revokes and cleans a partially prepared scope", async () => {
         stopped = true;
       },
     };
-    await assert.rejects(setup(options, seam), /injected prepare failure/);
+    await assert.rejects(setup(options, seam), /preparation failed/);
     assert.equal(stopped, true);
     assert.equal(await readFile(source, "utf8"), original);
     await assert.rejects(readFile(join(options.dir, "preparation.json")), {
@@ -1094,7 +1094,7 @@ test("post-cutover check failure restores original provider", async () => {
         throw new Error("health failed");
       },
     };
-    await assert.rejects(setup(options, seam), /health failed/);
+    await assert.rejects(setup(options, seam), /post-cutover verification failed/);
     assert.equal(stopped, 1);
     assert.equal(await readFile(path, "utf8"), original);
   } finally {

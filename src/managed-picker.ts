@@ -95,7 +95,7 @@ export async function pickScopes(
   process.once("SIGINT", interrupt);
   reader.on("SIGINT", interrupt);
   reader.on("close", interrupt);
-  const ask = async (message: string, secret = false) => {
+  const ask = async (message: string, secret = false, allowEmpty = false) => {
     if (abort.signal.aborted) throw new PickerCancelled();
     let answer: string;
     try {
@@ -114,8 +114,43 @@ export async function pickScopes(
         process.stdout.write("\n");
       }
     }
-    if (!answer.length) throw new PickerCancelled();
+    if (!answer.length && !allowEmpty) throw new PickerCancelled();
     return answer;
+  };
+  const menu = async <T>(message: string, choices: { label: string; value: T }[]): Promise<T> => {
+    if (abort.signal.aborted) throw new PickerCancelled();
+    let selected = 0;
+    const render = () => {
+      process.stdout.write(`\r\u001b[2K${message} (↑/↓, Enter)\n`);
+      for (const [index, choice] of choices.entries())
+        process.stdout.write(`\u001b[2K${index === selected ? ">" : " "} ${choice.label}\n`);
+    };
+    hidden = true;
+    render();
+    try {
+      let resolve!: (value: T) => void;
+      let reject!: (error: Error) => void;
+      const promise = new Promise<T>((ok, fail) => { resolve = ok; reject = fail; });
+      const cleanup = () => {
+        process.stdin.off("keypress", onKey);
+        abort.signal.removeEventListener("abort", onAbort);
+      };
+      const onAbort = () => { cleanup(); reject(new PickerCancelled()); };
+      const onKey = (_text: string, key: { name?: string; ctrl?: boolean }) => {
+        if (key.name === "escape" || (key.ctrl && (key.name === "c" || key.name === "d"))) return onAbort();
+        if (key.name === "return" || key.name === "enter") {
+          cleanup();
+          resolve(choices[selected].value);
+        } else if (key.name === "up" || key.name === "down") {
+          selected = (selected + (key.name === "up" ? -1 : 1) + choices.length) % choices.length;
+          process.stdout.write(`\u001b[${choices.length + 1}A`);
+          render();
+        }
+      };
+      process.stdin.on("keypress", onKey);
+      abort.signal.addEventListener("abort", onAbort, { once: true });
+      return await promise;
+    } finally { hidden = false; }
   };
   const confirm = async (message: string) => {
     const answer = await ask(message + " [yes/cancel]: ");
@@ -261,7 +296,7 @@ export async function pickScopes(
           : {};
       const required = Array.isArray(schema.required) ? schema.required : [];
       console.log(
-        "Argument fields (values are hidden; use :json for a complete object):",
+        "Argument fields (input values are hidden):",
       );
       for (const [name, raw] of Object.entries(properties).slice(0, 100)) {
         const prop =
@@ -274,7 +309,7 @@ export async function pickScopes(
       }
       for (const name of required.slice(0, 100))
         if (typeof name === "string" && !Object.hasOwn(properties, name))
-          console.log(`  ${safe(name)}: JSON required (use :json)`);
+          console.log(`  ${safe(name)}: JSON required (use Advanced full JSON)`);
       let args: Record<string, unknown>;
       while (true) {
         try {
@@ -282,33 +317,36 @@ export async function pickScopes(
           let entire: unknown;
           const entries = Object.entries(properties);
           if (!entries.length) {
-            entire = JSON.parse(
-              await ask("JSON object arguments (hidden; {} for none): ", true),
-            );
+            entire = JSON.parse(await ask("JSON object arguments (hidden; {} for none): ", true));
           } else {
             for (const [name, raw] of entries) {
-              const prop =
-                raw && typeof raw === "object"
-                  ? (raw as Record<string, unknown>)
-                  : {};
-              const answer = await ask(
-                `${safe(name)} (${safe(prop.type ?? "JSON")}; :json for object${required.includes(name) ? "" : ", :skip to omit"}): `,
-                true,
-              );
-              if (answer === ":json") {
-                entire = JSON.parse(
-                  await ask("JSON object arguments (hidden): ", true),
-                );
+              const prop = raw && typeof raw === "object" ? raw as Record<string, unknown> : {};
+              const primitive = ["string", "number", "integer", "boolean"].includes(String(prop.type)) || Array.isArray(prop.enum);
+              const options = [
+                ...(primitive ? [{ label: "Enter value", value: "value" }] : []),
+                ...(!required.includes(name) ? [{ label: "Skip field", value: "skip" }] : []),
+                { label: "Advanced full JSON", value: "json" },
+                { label: "Cancel", value: "cancel" },
+              ];
+              const action = await menu(`${safe(name)} (${safe(prop.type ?? "JSON")})`, options);
+              if (action === "cancel") throw new PickerCancelled();
+              if (action === "skip") continue;
+              if (action === "json") {
+                entire = JSON.parse(await ask("JSON object arguments (hidden): ", true));
                 break;
               }
-              if (answer === ":skip" && !required.includes(name)) continue;
-              if (prop.type === "string") {
-                if (answer.startsWith('"')) {
-                  const parsed: unknown = JSON.parse(answer);
-                  if (typeof parsed !== "string") throw new Error();
-                  fields[name] = parsed;
-                } else fields[name] = answer;
-              } else fields[name] = JSON.parse(answer);
+              if (Array.isArray(prop.enum) || prop.type === "boolean") {
+                const values: unknown[] = Array.isArray(prop.enum) ? prop.enum : [true, false];
+                const choice = await menu(`${safe(name)} value`, [
+                  ...values.map((value, index) => ({ label: `Option ${index + 1}: ${safe(JSON.stringify(value))}`, value: index })),
+                  { label: "Cancel", value: -1 },
+                ]);
+                if (choice < 0) throw new PickerCancelled();
+                fields[name] = values[choice];
+              } else {
+                const answer = await ask(`${safe(name)} value (hidden): `, true, prop.type === "string");
+                fields[name] = prop.type === "string" ? answer : JSON.parse(answer);
+              }
             }
           }
           const parsed = entire === undefined ? fields : entire;
@@ -316,7 +354,7 @@ export async function pickScopes(
             throw new Error();
           if (!validate(parsed)) {
             console.log(
-              "Arguments do not match the schema; retry or enter :json to supply the complete object.",
+              "Arguments do not match the schema; retry or select Advanced full JSON.",
             );
             continue;
           }

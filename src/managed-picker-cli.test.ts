@@ -16,14 +16,14 @@ test("CLI picker isolates conflicting upstreams, hides inputs and cancels before
     const source = (scope: string) => JSON.stringify({ mcpServers: { same: { command: process.execPath, args: [fixture], env: { SCOPE: scope, LOG: log } } } });
     const one = source("ONE"), two = source("TWO");
     await writeFile(first, one); await writeFile(second, two);
-    const script = `set timeout 20\nspawn $env(NODE_BINARY) $env(CLI) setup --source $env(FIRST) --source $env(SECOND)\nexpect "Connect to configured MCP servers"\nsend "yes\\r"\nexpect "Select read capabilities"\nsend "1\\r"\nexpect "Grant these"\nsend "yes\\r"\nexpect "Choose a selected tool"\nsend "1\\r"\nexpect "value (string;"\nsend "invalid\\r"\nexpect "Arguments do not match"\nexpect "value (string;"\nsend ":json\\r"\nexpect "JSON object arguments"\nsend {{\"value\":\"SECRET_VALUE\",\"extra\":\"x\"}}\nsend "\\r"\nexpect "Approve running this probe"\nsend "yes\\r"\nexpect "Select read capabilities"\nsend "1\\r"\nexpect "Grant these"\nsend "yes\\r"\nexpect "Choose a selected tool"\nsend "1\\r"\nexpect "value (string;"\nsend ":json\\r"\nexpect "JSON object arguments"\nsend {{\"value\":\"\",\"extra\":\"x\"}}\nsend "\\r"\nexpect "Approve running this probe"\nsend "yes\\r"\nexpect "Close all providers"\nsend "\\r"\nexpect eof\nset r [wait]\nexit [lindex $r 3]\n`;
+    const script = `set timeout 20\nspawn $env(NODE_BINARY) $env(CLI) setup --source $env(FIRST) --source $env(SECOND)\nexpect "Connect to configured MCP servers"\nsend "yes\\r"\nexpect "Select read capabilities"\nsend "1\\r"\nexpect "Grant these"\nsend "yes\\r"\nexpect "Choose a selected tool"\nsend "1\\r"\nexpect "Cancel"\nsend "\\r"\nexpect "value value (hidden):"\nsend "invalid\\r"\nexpect "Arguments do not match"\nexpect "Cancel"\nsend "\\033\\[B\\r"\nexpect "JSON object arguments"\nsend {{\"value\":\"SECRET_VALUE\",\"extra\":\"x\"}}\nsend "\\r"\nexpect "Approve running this probe"\nsend "yes\\r"\nexpect "Select read capabilities"\nsend "1\\r"\nexpect "Grant these"\nsend "yes\\r"\nexpect "Choose a selected tool"\nsend "1\\r"\nexpect "Cancel"\nsend "\\033\\[B\\r"\nexpect "JSON object arguments"\nsend {{\"value\":\"\",\"extra\":\"x\"}}\nsend "\\r"\nexpect "Approve running this probe"\nsend "yes\\r"\nexpect "Close all providers"\nsend "\\r"\nexpect eof\nset r [wait]\nexit [lindex $r 3]\n`;
     const env = { ...process.env, HOME: home, XDG_CONFIG_HOME: join(home, "config"), NODE_BINARY: process.execPath, CLI: join(process.cwd(), "dist/cli.js"), FIRST: first, SECOND: second };
     const result = spawnSync("/usr/bin/expect", ["-c", script], { encoding: "utf8", timeout: 30000, env });
     assert.equal(result.status, 1, result.stdout + result.stderr);
     assert.match(result.stdout, /Setup cancelled; provider files unchanged/);
     assert.doesNotMatch(result.stdout, /SECRET_VALUE|DONT_SHOW_DEFAULT/);
     assert.match(result.stdout, /CATALOG_BEGIN/);
-    assert.doesNotMatch(result.stdout, /\u001b|\u202e|OVERSIZE_TAIL_MARKER/);
+    assert.doesNotMatch(result.stdout, /\u202e|OVERSIZE_TAIL_MARKER/);
     const events = await readFile(log, "utf8");
     assert.match(events, /ONE:list/); assert.match(events, /TWO:list/); assert.doesNotMatch(events, /CALL/);
     assert.match(events, /ONE:exit/); assert.match(events, /TWO:exit/);
@@ -103,7 +103,7 @@ test("CLI picker isolates conflicting upstreams, hides inputs and cancels before
     if (process.env.KZ_TEST_DOCKER_CUTOVER === "1") {
       const dockerSource = join(dir, "mcp.json");
       await writeFile(dockerSource, one);
-      const cutover = spawnSync("/usr/bin/expect", ["-c", `set timeout 180\nspawn $env(NODE_BINARY) $env(CLI) setup --source $env(SOURCE)\nexpect "Connect to configured MCP servers"\nsend "yes\\r"\nexpect "Select read capabilities"\nsend "1\\r"\nexpect "Grant these"\nsend "yes\\r"\nexpect "Choose a selected tool"\nsend "1\\r"\nexpect "value (string;"\nsend ":json\\r"\nexpect "JSON object arguments"\nsend {{"value":"fixture","extra":"x"}}\nsend "\\r"\nexpect "Approve running this probe"\nsend "yes\\r"\nexpect "Close all providers"\nsend "yes\\r"\nexpect eof\nset r [wait]\nexit [lindex $r 3]\n`], { encoding: "utf8", timeout: 200000, env: { ...env, SOURCE: dockerSource, DOCKER_CONFIG: process.env.DOCKER_CONFIG } });
+      const cutover = spawnSync("/usr/bin/expect", ["-c", `set timeout 180\nspawn $env(NODE_BINARY) $env(CLI) setup --source $env(SOURCE)\nexpect "Connect to configured MCP servers"\nsend "yes\\r"\nexpect "Select read capabilities"\nsend "1\\r"\nexpect "Grant these"\nsend "yes\\r"\nexpect "Choose a selected tool"\nsend "1\\r"\nexpect "Cancel"\nsend "\\033\\[B\\r"\nexpect "JSON object arguments"\nsend {{"value":"fixture","extra":"x"}}\nsend "\\r"\nexpect "Approve running this probe"\nsend "yes\\r"\nexpect "Close all providers"\nsend "yes\\r"\nexpect eof\nset r [wait]\nexit [lindex $r 3]\n`], { encoding: "utf8", timeout: 200000, env: { ...env, SOURCE: dockerSource, DOCKER_CONFIG: process.env.DOCKER_CONFIG } });
       try {
         assert.equal(cutover.status, 0, cutover.stdout + cutover.stderr);
         assert.match(await readFile(dockerSource, "utf8"), /kz-codemode/);

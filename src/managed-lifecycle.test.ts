@@ -11,6 +11,18 @@ import { join } from "node:path";
 import { ensureRuntime, parseSetupArguments, rollback, setup, startOwnedRuntime } from "./managed-setup.js";
 import { withManagedLock } from "./managed-lock.js";
 import { applyMigration, withMigrationLock } from "./managed-transaction.js";
+import { probeError, stageError, ManagedError } from "./managed-error.js";
+
+test("stage and probe diagnostics disclose only allowlisted details", () => {
+  const safe = new ManagedError("Known safe diagnostic");
+  assert.equal(stageError("test", safe), safe);
+  assert.match(stageError("runtime", Object.assign(new Error("secret"), { code: "ECONNRESET" })).message, /runtime failed \(ECONNRESET\)/);
+  assert.doesNotMatch(stageError("runtime", Object.assign(new Error("secret"), { code: "SECRET_CODE" })).message, /secret|SECRET_CODE/);
+  const probe = probeError("srv\u001b[31m", "read\nsecret", "TOOL_ERROR").message;
+  assert.match(probe, /srv\?\?31m:read\?secret \(TOOL_ERROR\)/);
+  assert.doesNotMatch(probe, /\u001b|\n/);
+  assert.doesNotMatch(probeError("srv", "read", "secret-code").message, /secret-code/);
+});
 
 test("migration lock is released by the kernel when its owner dies", async () => {
   const dir = await mkdtemp(join(tmpdir(), "managed-lock-crash-"));
@@ -173,7 +185,7 @@ test("second provider rename failure restores originals and stops owned children
       },
       replace: async (from: Parameters<typeof rename>[0], to: Parameters<typeof rename>[1]) => { if (to === second) throw Object.assign(new Error("injected rename failure"), { code: "EIO" }); await rename(from, to); },
     };
-    await assert.rejects(setup(options, seam), /injected rename failure/);
+    await assert.rejects(setup(options, seam), /source comparison and cutover failed/);
     assert.equal(await readFile(first, "utf8"), a); assert.equal(await readFile(second, "utf8"), b);
     const manifest = JSON.parse(await readFile(join(options.dir, "manifest.json"), "utf8"));
     assert.equal(manifest.state, "rolled-back");
@@ -198,4 +210,57 @@ test("unknown HTTP and resetting TCP listeners prevent spawn", async () => {
       assert.equal(launches, 0);
     } finally { const closed = once(server, "close"); server.close(); await closed; await rm(dir, { recursive: true, force: true }); }
   }
+});
+
+test("setup preserves primary check failure even if cleanup or rollback throws", async () => {
+  const root = await mkdtemp(join(tmpdir(), "managed-primary-error-"));
+  const home = join(root, "home"), first = join(root, "mcp.json");
+  await mkdir(home);
+  await writeFile(first, JSON.stringify({ mcpServers: { a: { command: "node" } } }));
+  const options = parseSetupArguments(["--port", String(await freePort()), "--allow-read", "a:search"], home);
+  options.dir = join(root, "managed");
+  options.projects = [];
+  options.sources = [first];
+  options.acknowledgeWriters = true;
+  options.readProbes = [{ server: "a", tool: "search", arguments: {} }];
+  const seam = {
+    prepare: async () => ({ version: 1 as const, image: "img", imageId: "sha256:0000000000000000000000000000000000000000000000000000000000000000", port: await freePort(), pid: 1, token: "tok", generation: "gen" }),
+    stop: async () => { throw new Error("cleanup stop failure"); },
+    check: async () => { throw new Error("primary check failure"); },
+    replace: async (f: Parameters<typeof rename>[0], t: Parameters<typeof rename>[1]) => { await rename(f, t); },
+  };
+  try {
+    await assert.rejects(setup(options, seam), /post-cutover verification failed.*Cleanup requires attention/);
+    assert.equal(JSON.parse(await readFile(join(options.dir, "manifest.json"), "utf8")).state, "rolled-back");
+    await readFile(join(options.dir, "preparation.json"));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("failed post-cutover rollback retains journal and external edits", async () => {
+  const root = await mkdtemp(join(tmpdir(), "managed-rollback-conflict-"));
+  const home = join(root, "home"), source = join(root, "mcp.json");
+  await mkdir(home);
+  await writeFile(source, JSON.stringify({ mcpServers: { a: { command: "node" } } }));
+  const options = parseSetupArguments(["--port", String(await freePort()), "--allow-read", "a:search"], home);
+  options.dir = join(root, "managed");
+  options.sources = [source];
+  options.acknowledgeWriters = true;
+  options.readProbes = [{ server: "a", tool: "search", arguments: {} }];
+  const seam = {
+    prepare: async () => ({ version: 1 as const, image: "fixture", imageId: "fixture", port: await freePort(), pid: 1, token: "fixture" }),
+    stop: async () => { throw new Error("must not stop an active migration"); },
+    check: async () => { await writeFile(source, "external edit"); throw new Error("secret primary"); },
+  };
+  try {
+    await assert.rejects(setup(options, seam), (error: Error) => {
+      assert.match(error.message, /post-cutover verification failed.*Cleanup requires attention \(rollback\)/);
+      assert.doesNotMatch(error.message, /secret primary|external edit/);
+      return true;
+    });
+    assert.equal(await readFile(source, "utf8"), "external edit");
+    assert.equal(JSON.parse(await readFile(join(options.dir, "manifest.json"), "utf8")).state, "active");
+    await readFile(join(options.dir, "preparation.json"));
+  } finally { await rm(root, { recursive: true, force: true }); }
 });
