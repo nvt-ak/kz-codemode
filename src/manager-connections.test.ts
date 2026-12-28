@@ -1,5 +1,10 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
+import { createHash } from "node:crypto";
+import { createServer } from "node:http";
+import type { Server } from "node:http";
+import { connectionLifecycle } from "./manager-connections.js";
+import { createPolicySnapshot } from "./policy.js";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -25,6 +30,7 @@ async function fixture(t: { after: (fn: () => Promise<void>) => void }) {
   await applyMigration(root, [{ path: provider, original: "{}", replacement: '{"managed":true}', mode: 0o600 }]);
   const calls: string[] = []; let fail = false;
   const lifecycle: ConnectionLifecycle = {
+    async state() { return "online"; },
     async preflight(dir) { calls.push("preflight:" + dir); },
     async stop(dir) { calls.push("stop:" + dir); },
     async start(dir) { calls.push("start:" + dir); if (fail) { fail = false; throw Error("fixture activation failure"); } },
@@ -80,6 +86,74 @@ test("stale confirmation, cross-scope confirmation, reused previews and failed a
   assert.equal(await readFile(join(scope.dir, "gateway.yaml"), "utf8"), f.original);
   assert.deepEqual(f.calls.map(call => call.split(":")[0]), ["preflight", "stop", "start", "stop", "start", "verify"]);
   await assert.rejects(f.change(scope, { preview: failed.preview }, true), /preview_expired/);
+});
+
+test("real-listener confirmation restores online/offline state after activation or ambiguous shutdown failure", async t => {
+  for (const scenario of ["success", "activation-online", "activation-offline", "shutdown-accepted", "shutdown-still-running"] as const) {
+    const f = await fixture(t);
+    const scope = f.scopes[0];
+    let listener: Server | undefined;
+    let port = 0;
+    let starts = 0;
+    let ambiguous = scenario.startsWith("shutdown-");
+    async function boot() {
+      const config = parseConfig(await readFile(join(scope.dir, "gateway.yaml"), "utf8"));
+      listener = createServer((req, res) => {
+        if (req.headers.authorization !== "Bearer fixture-control") { res.writeHead(403).end(); return; }
+        if (req.url === "/_managed/health") {
+          res.setHeader("X-KZ-Config-Version", createHash("sha256").update(JSON.stringify(config.servers)).digest("hex"));
+          res.setHeader("X-KZ-Policy-Version", createPolicySnapshot(config.policy).version);
+          res.writeHead(204).end();
+        } else if (req.url === "/_managed/shutdown" && req.method === "POST") {
+          res.on("finish", () => { listener?.closeAllConnections(); listener?.close(); });
+          res.writeHead(204).end();
+        } else res.writeHead(404).end();
+      });
+      const ready = once(listener, "listening");
+      listener.listen(port, "127.0.0.1"); await ready;
+      const address = listener.address(); assert.ok(address && typeof address !== "string"); port = address.port;
+      await writeFile(join(scope.dir, "desired.json"), JSON.stringify({ generation: "fixture", port, token: "fixture-control" }));
+    }
+    await boot();
+    t.after(async () => { if (listener?.listening) { const closed = once(listener, "close"); listener.closeAllConnections(); listener.close(); await closed; } });
+    if (scenario === "activation-offline") await connectionLifecycle.stop(scope.dir);
+    const prior = await connectionLifecycle.state(scope.dir);
+    const lifecycle: ConnectionLifecycle = {
+      state: connectionLifecycle.state,
+      async preflight() {},
+      async stop(dir) {
+        if (ambiguous && scenario === "shutdown-still-running") { ambiguous = false; throw Error("response lost before shutdown"); }
+        await connectionLifecycle.stop(dir);
+        if (ambiguous) { ambiguous = false; throw Error("polling failed after accepted shutdown"); }
+      },
+      async start() {
+        starts++;
+        await boot();
+        if (scenario.startsWith("activation-") && starts === 1) throw Error("activation failed after listener started");
+      },
+      verify: connectionLifecycle.verify,
+    };
+    const manager = await startManager(f.root, lifecycle);
+    t.after(async () => { const closed = once(manager.server, "close"); manager.server.closeAllConnections(); manager.server.close(); await closed; });
+    const headers = { Authorization: "Bearer " + manager.url.hash.slice(1), Origin: manager.origin, "Content-Type": "application/json" };
+    const version = (await connectionInventory(scope)).version;
+    const previewResponse = await fetch(manager.origin + "/api/connections/0/preview", { method: "POST", headers, body: JSON.stringify({ version, operation: "edit", name: "same", url: "https://example.com/changed" }) });
+    assert.equal(previewResponse.status, 200);
+    const preview = await previewResponse.json();
+    const confirmed = await fetch(manager.origin + "/api/connections/0/confirm", { method: "POST", headers, body: JSON.stringify({ preview: preview.preview }) });
+    assert.equal(confirmed.status, scenario === "success" ? 200 : 503, scenario);
+    const saved = await readFile(join(scope.dir, "gateway.yaml"), "utf8");
+    if (scenario === "success") {
+      assert.match(saved, /https:\/\/example.com\/changed/);
+      await connectionLifecycle.verify(scope.dir);
+    } else {
+      assert.equal((await confirmed.json()).code, "activation_failed_restored", scenario);
+      assert.equal(saved, f.original, scenario);
+      assert.equal(await connectionLifecycle.state(scope.dir), prior, scenario);
+      if (scenario === "activation-offline") assert.equal(starts, 1);
+    }
+    assert.equal(await readFile(join(f.scopes[1].dir, "gateway.yaml"), "utf8"), f.original);
+  }
 });
 
 test("authenticated manager lists offline scopes and rejects cross-origin CRUD without changing configuration", async t => {

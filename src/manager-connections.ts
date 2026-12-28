@@ -15,6 +15,7 @@ import { verifyActiveMigration } from "./managed-transaction.js";
 import { createPolicySnapshot } from "./policy.js";
 
 export type ConnectionLifecycle = {
+  state: (dir: string) => Promise<"online" | "offline">;
   preflight: (dir: string) => Promise<void>;
   stop: (dir: string) => Promise<void>;
   start: (dir: string) => Promise<void>;
@@ -29,6 +30,16 @@ async function control(dir: string, shutdown = false) {
 }
 const refused = (error: unknown) => error instanceof TypeError && (error.cause as NodeJS.ErrnoException)?.code === "ECONNREFUSED";
 export const connectionLifecycle: ConnectionLifecycle = {
+  async state(dir) {
+    try {
+      if ((await control(dir)).status !== 204) throw new Error("ownership");
+      await connectionLifecycle.verify(dir);
+      return "online";
+    } catch (error) {
+      if (refused(error)) return "offline";
+      throw error;
+    }
+  },
   async preflight(dir) {
     const desired = JSON.parse(await readFile(join(dir, "desired.json"), "utf8"));
     await verifyRelease(desired.release, desired.releaseDigest, desired.nodeAbi);
@@ -155,19 +166,31 @@ export function connectionChanges(root: string, lifecycle = connectionLifecycle)
         if (saved.version !== preview.change.version) throw new PolicyFailure(409, "disk_changed");
         const next = candidate(saved.text, preview.change);
         await lifecycle.preflight(scope.dir);
-        // Do not overwrite config until the owned previous listener has stopped.
-        await lifecycle.stop(scope.dir);
+        const prior = await lifecycle.state(scope.dir);
+        let written = false;
         try {
+          // Shutdown may be accepted even if its response or subsequent polling fails.
+          await lifecycle.stop(scope.dir);
+          written = true;
           await replace(scope.dir, next);
           await lifecycle.start(scope.dir);
           await lifecycle.verify(scope.dir);
           return { applied: true };
         } catch {
           try {
-            await lifecycle.stop(scope.dir);
-            await replace(scope.dir, saved.text);
-            await lifecycle.start(scope.dir);
-            await lifecycle.verify(scope.dir);
+            // A failed shutdown can leave the original verified listener running.
+            // In that case no disk/runtime restoration is necessary.
+            const current = await lifecycle.state(scope.dir).catch(() => undefined);
+            if (!(prior === "online" && current === "online" && !written)) {
+              await lifecycle.stop(scope.dir);
+              if (written) await replace(scope.dir, saved.text);
+              if (prior === "online") {
+                await lifecycle.start(scope.dir);
+                await lifecycle.verify(scope.dir);
+              } else if (await lifecycle.state(scope.dir) !== "offline") {
+                throw new Error("previous offline state not restored");
+              }
+            }
           } catch { throw new PolicyFailure(503, "restore_failed"); }
           throw new PolicyFailure(503, "activation_failed_restored");
         }
