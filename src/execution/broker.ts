@@ -27,7 +27,7 @@ export type BrokerRequest = z.infer<typeof BrokerRequestSchema>;
 export type BrokerOptions = {
   executionId: ExecutionId;
   policy: PolicySnapshot | (() => PolicySnapshot);
-  upstreams: Map<string, UpstreamEntry>;
+  resolveTool: (server: string, tool: string) => UpstreamEntry | undefined;
   quotas?: Quotas;
   maxPayloadBytes?: number;
   maxQueueSize?: number;
@@ -134,7 +134,7 @@ export function validateSafeData(
 export class CapabilityBroker {
   private stateManager: ExecutionStateManager;
   private traceBuilder: ExecutionTraceBuilder;
-  private upstreams: Map<string, UpstreamEntry>;
+  private resolveTool: BrokerOptions["resolveTool"];
   private policySource: PolicySnapshot | (() => PolicySnapshot);
   private maxPayloadBytes: number;
   private maxQueueSize: number;
@@ -154,7 +154,7 @@ export class CapabilityBroker {
         Date.now(),
         options.quotas,
       );
-    this.upstreams = options.upstreams;
+    this.resolveTool = options.resolveTool;
     this.policySource = options.policy;
     this.maxPayloadBytes = options.maxPayloadBytes ?? 1_048_576; // 1MB default payload limit
     this.maxQueueSize = options.maxQueueSize ?? 100;
@@ -429,13 +429,13 @@ export class CapabilityBroker {
         throw err;
       }
 
-      // 6. Find upstream entry
-      const upstreamEntry = this.upstreams.get(parsedReq.server);
+      // Resolve the exact identity against the live catalog at dequeue/dispatch.
+      const upstreamEntry = this.resolveTool(parsedReq.server, parsedReq.tool);
       if (!upstreamEntry) {
         status = "error";
         const err = new ExecutionError(
           "UNKNOWN",
-          `Upstream server not found: ${parsedReq.server}`,
+          `Upstream tool not found: ${parsedReq.server}:${parsedReq.tool}`,
           callId,
         );
         finalError = err.toJSON();

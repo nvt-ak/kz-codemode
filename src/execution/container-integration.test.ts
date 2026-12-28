@@ -64,15 +64,18 @@ realTest("real Docker async calls and recoverable tool error", async () => {
           }
         : { content: [{ type: "text", text: request.arguments?.kind }] },
   } as unknown as Client;
-  const upstreams = new Map<string, UpstreamEntry>([
-    ["s", { name: "s", original: { name: "fixture" }, client, limits: {} }],
-  ]);
+  const upstreams = new Map<string, UpstreamEntry>(
+    ["first", "bad", "good"].map((tool) => [
+      tool, { name: "s", original: { name: tool }, client, limits: {} },
+    ]),
+  );
   const broker = new CapabilityBroker({
     executionId: "integration",
     policy: createPolicySnapshot({
       allow: ["first", "bad", "good"].map((tool) => ({ server: "s", tool })),
     }),
-    upstreams,
+    resolveTool: (server, tool) =>
+      server === "s" ? upstreams.get(tool) : undefined,
   });
   const output = await run(
     `

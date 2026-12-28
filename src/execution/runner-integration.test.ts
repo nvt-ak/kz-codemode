@@ -9,18 +9,12 @@ const realTest = (name: string, fn: () => Promise<void>) =>
   test(name, { skip: process.env.KZ_RUN_CONTAINER_TESTS !== "1" }, fn);
 const image = process.env.KZ_SANDBOX_IMAGE ?? "";
 const policy = createPolicySnapshot({ allow: [{ server: "s", tool: "tool" }] });
-function upstreams(client: unknown): Map<string, UpstreamEntry> {
-  return new Map([
-    [
-      "s",
-      {
-        name: "s",
-        original: { name: "fixture" },
-        client: client as Client,
-        limits: {},
-      },
-    ],
-  ]);
+function resolveTool(client: unknown) {
+  const entry: UpstreamEntry = {
+    name: "s", original: { name: "tool" }, client: client as Client, limits: {},
+  };
+  return (server: string, tool: string) =>
+    server === "s" && tool === "tool" ? entry : undefined;
 }
 
 realTest(
@@ -43,7 +37,7 @@ realTest(
       script:
         "try { await mcp.call('s', 'tool', {}); } catch {} return await mcp.call('s', 'tool', {});",
       policy,
-      upstreams: upstreams(client),
+      resolveTool: resolveTool(client),
     });
     assert.equal(result.output.status, "succeeded");
     assert.equal(result.state.callsCount, 2);
@@ -69,7 +63,7 @@ realTest(
       executionId: "runner-unawaited",
       script: "mcp.call('s', 'tool', {}); return 'ok';",
       policy,
-      upstreams: upstreams({
+      resolveTool: resolveTool({
         callTool: async () => {
           await new Promise((resolve) => setTimeout(resolve, 500));
           return {
@@ -98,7 +92,7 @@ realTest(
       policy,
       quotas: { maxConcurrency: 1 },
       maxQueueSize: 1,
-      upstreams: upstreams({
+      resolveTool: resolveTool({
         callTool: async () => {
           await new Promise((resolve) => setTimeout(resolve, 300));
           return { content: [] };
@@ -122,7 +116,7 @@ realTest(
       policy,
       maxPendingCalls: 2,
       quotas: { maxConcurrency: 1 },
-      upstreams: upstreams({
+      resolveTool: resolveTool({
         callTool: async () => {
           await new Promise((resolve) => setTimeout(resolve, 100));
           return { content: [] };
@@ -142,7 +136,7 @@ realTest("runner cannot turn caught malformed call into success", async () => {
     script:
       "try { await mcp.call('s', 'tool', 'bad'); } catch {} return 'success';",
     policy,
-    upstreams: upstreams({ callTool: async () => ({ content: [] }) }),
+    resolveTool: resolveTool({ callTool: async () => ({ content: [] }) }),
   });
   assert.equal(result.output.status, "failed");
   assert.equal(result.output.error?.code, "TRANSPORT_ERROR");
@@ -157,7 +151,7 @@ realTest("runner cannot turn caught policy denial into success", async () => {
     script:
       "try { await mcp.call('s', 'tool', {}); } catch {} return 'success';",
     policy: createPolicySnapshot({ allow: [] }),
-    upstreams: new Map(),
+    resolveTool: () => undefined,
   });
   assert.equal(result.output.status, "blocked");
   assert.equal(result.state.status, result.output.status);
@@ -173,7 +167,7 @@ realTest("runner fails on uncaught MCP tool error", async () => {
     executionId: "runner-uncaught",
     script: "return await mcp.call('s', 'tool', {});",
     policy,
-    upstreams: upstreams({
+    resolveTool: resolveTool({
       callTool: async () => ({
         isError: true,
         content: [{ type: "text", text: "failed" }],
@@ -193,7 +187,7 @@ realTest("runner fails on trace quota exceeded", async () => {
     executionId: "runner-trace-quota",
     script: "return await mcp.call('s', 'tool', {});",
     policy,
-    upstreams: upstreams({
+    resolveTool: resolveTool({
       callTool: async () => ({ content: [{ type: "text", text: "data" }] }),
     }),
     quotas: { maxTraceBytes: 1 },
@@ -211,7 +205,7 @@ realTest("runner enforces final output quota", async () => {
     executionId: "runner-output-quota",
     script: "return 'too long output string';",
     policy,
-    upstreams: new Map(),
+    resolveTool: () => undefined,
     quotas: { maxOutputBytes: 4 },
   });
   assert.notEqual(result.output.status, "succeeded");
