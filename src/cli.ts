@@ -3,17 +3,30 @@ import { loadConfig } from "./config.js";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { readFile } from "node:fs/promises";
-import { discoverSources } from "./managed-sources.js";
-import { parseAuthConfig, resolvePersistedOAuthBindings, storeForBinding } from "./oauth-resolver.js";
+import { discoverSources, DiscoveryError } from "./managed-sources.js";
+import { ManagedError } from "./managed-error.js";
+import {
+  parseAuthConfig,
+  resolvePersistedOAuthBindings,
+  storeForBinding,
+} from "./oauth-resolver.js";
 import { OAuthStore, StoredOAuthProvider } from "./oauth.js";
 import { loginOAuth, openAuthorization } from "./oauth-login.js";
 import { previewImport } from "./import.js";
 import { startGateway } from "./gateway.js";
-import { doctor, managedDirectory, parseSetupArguments, rollback, serveManaged, setup } from "./managed-setup.js";
+import {
+  doctor,
+  managedDirectory,
+  parseSetupArguments,
+  rollback,
+  serveManaged,
+  setup,
+} from "./managed-setup.js";
 
 async function main(args: string[]) {
   if (args[0] === "auth") {
-    if (!["login", "status", "logout"].includes(args[1])) throw new Error("Invalid auth arguments");
+    if (!["login", "status", "logout"].includes(args[1]))
+      throw new Error("Invalid auth arguments");
     let resource: string;
     let trustedOrigins: string[];
     let store: OAuthStore;
@@ -21,39 +34,106 @@ async function main(args: string[]) {
       const values = new Map<string, string>();
       const projects: string[] = [];
       for (let i = 2; i < args.length; i += 2) {
-        const key = args[i], value = args[i + 1];
-        if (!value || !["--auth-config", "--source", "--scope", "--server", "--project"].includes(key)) throw new Error("Invalid auth selector");
+        const key = args[i],
+          value = args[i + 1];
+        if (
+          !value ||
+          ![
+            "--auth-config",
+            "--source",
+            "--scope",
+            "--server",
+            "--project",
+          ].includes(key)
+        )
+          throw new Error("Invalid auth selector");
         if (key === "--project") projects.push(resolve(value));
-        else { if (values.has(key)) throw new Error(`Duplicate ${key}`); values.set(key, value); }
+        else {
+          if (values.has(key)) throw new Error(`Duplicate ${key}`);
+          values.set(key, value);
+        }
       }
-      const path = values.get("--auth-config"), source = values.get("--source"), scope = values.get("--scope"), server = values.get("--server");
-      if (!path || !source || !scope || !server) throw new Error("Auth selector requires --auth-config, --source, --scope and --server");
-      const bindings = await resolvePersistedOAuthBindings(parseAuthConfig(await readFile(path, "utf8")), await discoverSources(homedir(), projects, true), managedDirectory());
-      const selected = bindings.filter(binding => binding.source === source && JSON.stringify(binding.scope) === JSON.stringify(JSON.parse(scope)) && binding.server === server);
-      if (selected.length !== 1) throw new Error("Auth selector must match exactly one mapping");
+      const path = values.get("--auth-config"),
+        source = values.get("--source"),
+        scope = values.get("--scope"),
+        server = values.get("--server");
+      if (!path || !source || !scope || !server)
+        throw new Error(
+          "Auth selector requires --auth-config, --source, --scope and --server",
+        );
+      const discovery = await discoverSources(homedir(), projects, true, [
+        source,
+      ]);
+      const realSource = discovery.sources[0].real;
+      const bindings = await resolvePersistedOAuthBindings(
+        parseAuthConfig(await readFile(path, "utf8")),
+        discovery,
+        managedDirectory(),
+        realSource,
+      );
+      const selected = bindings.filter(
+        (binding) =>
+          binding.source === realSource &&
+          JSON.stringify(binding.scope) === JSON.stringify(JSON.parse(scope)) &&
+          binding.server === server,
+      );
+      if (selected.length !== 1)
+        throw new Error("Auth selector must match exactly one mapping");
       const identity = storeForBinding(selected[0], homedir());
       resource = identity.resource;
       trustedOrigins = identity.trustedOrigins;
-      store = await OAuthStore.open(identity.directory, resource, identity.scope, identity.profile, trustedOrigins);
+      store = await OAuthStore.open(
+        identity.directory,
+        resource,
+        identity.scope,
+        identity.profile,
+        trustedOrigins,
+      );
     } else {
-      if (args.length !== 6 || args[2] !== "--config" || args[4] !== "--server") throw new Error("Invalid auth arguments");
+      if (args.length !== 6 || args[2] !== "--config" || args[4] !== "--server")
+        throw new Error("Invalid auth arguments");
       const config = await loadConfig(args[3]);
       const spec = config.servers[args[5]];
-      if (!spec || spec.transport !== "http" || !spec.oauth) throw new Error("OAuth server not configured");
+      if (!spec || spec.transport !== "http" || !spec.oauth)
+        throw new Error("OAuth server not configured");
       resource = spec.url;
       trustedOrigins = spec.oauth.trustedOrigins;
-      store = await OAuthStore.open(join(homedir(), ".kz-codemode", "oauth"), resource, spec.oauth.scope, spec.oauth.profile, trustedOrigins);
+      store = await OAuthStore.open(
+        join(homedir(), ".kz-codemode", "oauth"),
+        resource,
+        spec.oauth.scope,
+        spec.oauth.profile,
+        trustedOrigins,
+      );
     }
-    if (args[1] === "logout") { await store.logout(); console.log("Logged out"); }
-    else if (args[1] === "login") { await loginOAuth(store, resource, { trustedOrigins, authorize: openAuthorization }); console.log("Authorization complete"); }
-    else {
-      const provider = await StoredOAuthProvider.create(store, { redirectUrl: "http://127.0.0.1/callback", onAuthorization: () => { throw new Error("Interactive login required"); } });
-      console.log(await provider.tokens() ? "Credentials present; validity not checked" : "Login required");
+    if (args[1] === "logout") {
+      await store.logout();
+      console.log("Logged out");
+    } else if (args[1] === "login") {
+      await loginOAuth(store, resource, {
+        trustedOrigins,
+        authorize: openAuthorization,
+      });
+      console.log("Authorization complete");
+    } else {
+      const provider = await StoredOAuthProvider.create(store, {
+        redirectUrl: "http://127.0.0.1/callback",
+        onAuthorization: () => {
+          throw new Error("Interactive login required");
+        },
+      });
+      console.log(
+        (await provider.tokens())
+          ? "Credentials present; validity not checked"
+          : "Login required",
+      );
     }
     return;
   }
   if (args.length === 1 && (args[0] === "--help" || args[0] === "-h")) {
-    console.log("Usage: kz-codemode auth login|status|logout --config PATH --server NAME | setup [--dry-run] [--acknowledge-closed-writers] [--project PATH] [--allow-read SERVER:TOOL]... [--read-probe JSON]... | doctor | rollback | config validate --input PATH | config import --from codex|claude --input PATH | serve --config PATH");
+    console.log(
+      "Usage: kz-codemode auth login|status|logout (--config PATH --server NAME | --auth-config PATH --source PATH --scope JSON --server NAME [--project PATH]...) | setup [--dry-run] [--acknowledge-closed-writers] [--source PATH]... [--project PATH]... [--auth-config PATH] [--port PORT] [--allow-read SERVER:TOOL]... [--read-probe JSON]... | doctor | rollback | config validate --input PATH | config import --from codex|claude --input PATH | serve --config PATH",
+    );
     return;
   }
   if (args[0] === "setup") {
@@ -68,7 +148,8 @@ async function main(args: string[]) {
     return;
   }
   if (args[0] === "managed-serve") {
-    if (args.length !== 3 || args[1] !== "--runtime") throw new Error("Invalid managed runtime arguments");
+    if (args.length !== 3 || args[1] !== "--runtime")
+      throw new Error("Invalid managed runtime arguments");
     await serveManaged(args[2]);
     return;
   }
@@ -144,12 +225,19 @@ async function main(args: string[]) {
   );
 }
 main(process.argv.slice(2)).catch((error: unknown) => {
-  if (process.argv[2] === "setup" || process.argv[2] === "doctor" || process.argv[2] === "rollback") {
-    const message = error instanceof Error ? error.message : "Unknown error";
-    const safe = /^(Invalid setup option|Duplicate --dry-run|Duplicate --read-probe|Invalid read probe|--allow-read requires|Invalid port|No enabled upstream|No provider configurations|Supply at least one|Provide --read-probe|Multiple provider scopes|Docker executable unavailable|Sandbox image build failed|Docker sandbox isolation profile not approved|Managed gateway|Migration is not active|Unexpected options)/.test(message);
-    console.error(safe ? message : "Managed operation failed; check configuration, permissions and runtime readiness. Sensitive details suppressed.");
-  } else console.error(
-    "Operation failed. Check the command, configuration and upstream availability; sensitive details are suppressed.",
-  );
+  if (
+    process.argv[2] === "setup" ||
+    process.argv[2] === "doctor" ||
+    process.argv[2] === "rollback"
+  ) {
+    console.error(
+      error instanceof DiscoveryError || error instanceof ManagedError
+        ? error.message
+        : "Managed operation failed; check configuration, permissions and runtime readiness. Sensitive details suppressed.",
+    );
+  } else
+    console.error(
+      "Operation failed. Check the command, configuration and upstream availability; sensitive details are suppressed.",
+    );
   process.exitCode = 1;
 });

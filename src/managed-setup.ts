@@ -1,183 +1,566 @@
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { chmod, lstat, mkdir, open, readFile, rename, rm, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  lstat,
+  mkdir,
+  open,
+  readFile,
+  realpath,
+  rename,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { homedir, platform } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { createInterface } from "node:readline/promises";
-import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import {
+  Client,
+  StreamableHTTPClientTransport,
+} from "@modelcontextprotocol/client";
 import * as TOML from "@iarna/toml";
 import { stringify as yaml } from "yaml";
 import { loadConfig, type Config } from "./config.js";
 import { startGateway } from "./gateway.js";
 import { verifyIsolationProfileGate } from "./execution/profile-gate.js";
-import { discoverSources, type Source } from "./managed-sources.js";
-import { applyOAuthBindings, parseAuthConfig, resolveOAuthBindings, resolvePersistedOAuthBindings, storeForBinding, type AuthConfig, type OAuthBinding } from "./oauth-resolver.js";
+import {
+  discoverSources,
+  DiscoveryError,
+  type Source,
+} from "./managed-sources.js";
+import {
+  applyOAuthBindings,
+  parseAuthConfig,
+  resolveOAuthBindings,
+  resolvePersistedOAuthBindings,
+  storeForBinding,
+  type AuthConfig,
+  type OAuthBinding,
+} from "./oauth-resolver.js";
 import { OAuthStore, StoredOAuthProvider } from "./oauth.js";
 import { oauthDefaultDirectory } from "./oauth-store-path.js";
 import { installRelease, verifyRelease } from "./managed-release.js";
 import { withManagedLock } from "./managed-lock.js";
-import { applyMigration, migrationState, rollbackMigration, verifyActiveMigration, withMigrationLock, type MigrationEntry } from "./managed-transaction.js";
+import { ManagedError } from "./managed-error.js";
+import {
+  applyMigration,
+  migrationState,
+  recoverPreparingMigration,
+  rollbackMigration,
+  verifyActiveMigration,
+  verifyMigrationSelection,
+  withMigrationLock,
+  type MigrationEntry,
+} from "./managed-transaction.js";
 
 type Approval = { server: string; tool: string };
-export type SetupOptions = { home: string; dir: string; projects: string[]; approvals: Approval[]; port: number; dryRun: boolean; acknowledgeWriters: boolean; providerToken?: string; controlToken?: string; readProbe?: { server: string; tool: string; arguments: Record<string, unknown> }; readProbes: { server: string; tool: string; arguments: Record<string, unknown> }[]; authConfig?: string };
-type Runtime = { version: 1; image: string; imageId: string; port: number; pid: number; token: string; providerToken?: string; release?: string; releaseDigest?: string; generation?: string; nodeAbi?: string };
-type ScopePlan = { dir: string; port: number; providerToken: string; controlToken: string; config: Config; readProbe?: SetupOptions["readProbe"] };
-type SetupSeam = { prepare: (config: Config, options: SetupOptions) => Promise<Runtime>; stop: (runtime: Runtime) => Promise<void>; ensure?: (dir: string) => Promise<void>; check?: (dir: string) => Promise<void>; beforeCompare?: (index: number) => Promise<void>; replace?: typeof rename };
+export type SetupOptions = {
+  home: string;
+  dir: string;
+  projects: string[];
+  sources?: string[];
+  approvals: Approval[];
+  port: number;
+  dryRun: boolean;
+  acknowledgeWriters: boolean;
+  providerToken?: string;
+  controlToken?: string;
+  readProbe?: {
+    server: string;
+    tool: string;
+    arguments: Record<string, unknown>;
+  };
+  readProbes: {
+    server: string;
+    tool: string;
+    arguments: Record<string, unknown>;
+  }[];
+  authConfig?: string;
+};
+type Runtime = {
+  version: 1;
+  image: string;
+  imageId: string;
+  port: number;
+  pid: number;
+  token: string;
+  providerToken?: string;
+  release?: string;
+  releaseDigest?: string;
+  generation?: string;
+  nodeAbi?: string;
+};
+type ScopePlan = {
+  dir: string;
+  port: number;
+  providerToken: string;
+  controlToken: string;
+  config: Config;
+  readProbe?: SetupOptions["readProbe"];
+};
+type SetupSeam = {
+  prepare: (config: Config, options: SetupOptions) => Promise<Runtime>;
+  stop: (runtime: Runtime) => Promise<void>;
+  ensure?: (dir: string) => Promise<void>;
+  check?: (dir: string) => Promise<void>;
+  beforeCompare?: (index: number) => Promise<void>;
+  replace?: typeof rename;
+};
 const image = "kz-codemode-sandbox:managed";
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 async function writeDurable(path: string, data: string) {
   const file = await open(path, "wx", 0o600);
-  try { await file.writeFile(data); await file.sync(); } finally { await file.close(); }
+  try {
+    await file.writeFile(data);
+    await file.sync();
+  } finally {
+    await file.close();
+  }
   const parent = await open(dirname(path), "r");
-  try { await parent.sync(); } finally { await parent.close(); }
+  try {
+    await parent.sync();
+  } finally {
+    await parent.close();
+  }
 }
 
 export function managedDirectory(home = homedir()): string {
-  return platform() === "darwin" ? join(home, "Library/Application Support/kz-codemode") : join(process.env.XDG_CONFIG_HOME || join(home, ".config"), "kz-codemode");
+  return platform() === "darwin"
+    ? join(home, "Library/Application Support/kz-codemode")
+    : join(process.env.XDG_CONFIG_HOME || join(home, ".config"), "kz-codemode");
 }
 function parseApproval(value: string): Approval {
   const colon = value.indexOf(":");
-  if (colon < 1 || colon === value.length - 1 || value.includes("*")) throw new Error("--allow-read requires SERVER:TOOL, without wildcards");
+  if (colon < 1 || colon === value.length - 1 || value.includes("*"))
+    throw new ManagedError(
+      "--allow-read requires SERVER:TOOL, without wildcards",
+    );
   return { server: value.slice(0, colon), tool: value.slice(colon + 1) };
 }
-export function parseSetupArguments(args: string[], home = homedir()): SetupOptions {
-  const result: SetupOptions = { home, dir: managedDirectory(home), projects: [], approvals: [], port: 20219, dryRun: false, acknowledgeWriters: false, readProbes: [] };
+export function parseSetupArguments(
+  args: string[],
+  home = homedir(),
+): SetupOptions {
+  const result: SetupOptions = {
+    home,
+    dir: managedDirectory(home),
+    projects: [],
+    sources: [],
+    approvals: [],
+    port: 20219,
+    dryRun: false,
+    acknowledgeWriters: false,
+    readProbes: [],
+  };
   for (let i = 0; i < args.length; i++) {
     const key = args[i];
-    if (key === "--dry-run") { if (result.dryRun) throw new Error("Duplicate --dry-run"); result.dryRun = true; continue; }
-    if (key === "--acknowledge-closed-writers") { result.acknowledgeWriters = true; continue; }
-    if (!["--project", "--allow-read", "--port", "--read-probe", "--auth-config"].includes(key) || !args[i + 1] || args[i + 1].startsWith("--")) throw new Error(`Invalid setup option: ${key}`);
+    if (key === "--dry-run") {
+      if (result.dryRun) throw new ManagedError("Duplicate --dry-run");
+      result.dryRun = true;
+      continue;
+    }
+    if (key === "--acknowledge-closed-writers") {
+      result.acknowledgeWriters = true;
+      continue;
+    }
+    if (
+      ![
+        "--project",
+        "--source",
+        "--allow-read",
+        "--port",
+        "--read-probe",
+        "--auth-config",
+      ].includes(key) ||
+      !args[i + 1] ||
+      args[i + 1].startsWith("--")
+    )
+      throw new ManagedError("Invalid setup option");
     const value = args[++i];
     if (key === "--project") result.projects.push(resolve(value));
-    if (key === "--auth-config") { if (result.authConfig) throw new Error("Duplicate --auth-config"); result.authConfig = resolve(value); }
+    if (key === "--source") result.sources!.push(resolve(value));
+    if (key === "--auth-config") {
+      if (result.authConfig) throw new ManagedError("Duplicate --auth-config");
+      result.authConfig = resolve(value);
+    }
     if (key === "--allow-read") result.approvals.push(parseApproval(value));
     if (key === "--read-probe") {
       const probe: unknown = JSON.parse(value);
-      if (!probe || typeof probe !== "object" || Array.isArray(probe)) throw new Error("Invalid read probe");
+      if (!probe || typeof probe !== "object" || Array.isArray(probe))
+        throw new ManagedError("Invalid read probe");
       const item = probe as Record<string, unknown>;
-      if (Object.keys(item).some((name) => !["server", "tool", "arguments"].includes(name)) || typeof item.server !== "string" || typeof item.tool !== "string" || !item.arguments || typeof item.arguments !== "object" || Array.isArray(item.arguments)) throw new Error("Invalid read probe");
-      result.readProbes.push({ server: item.server, tool: item.tool, arguments: item.arguments as Record<string, unknown> });
+      if (
+        Object.keys(item).some(
+          (name) => !["server", "tool", "arguments"].includes(name),
+        ) ||
+        typeof item.server !== "string" ||
+        typeof item.tool !== "string" ||
+        !item.arguments ||
+        typeof item.arguments !== "object" ||
+        Array.isArray(item.arguments)
+      )
+        throw new ManagedError("Invalid read probe");
+      result.readProbes.push({
+        server: item.server,
+        tool: item.tool,
+        arguments: item.arguments as Record<string, unknown>,
+      });
     }
     if (key === "--port") {
-      if (!/^\d+$/.test(value) || Number(value) < 1 || Number(value) > 65535) throw new Error("Invalid port");
+      if (!/^\d+$/.test(value) || Number(value) < 1 || Number(value) > 65535)
+        throw new ManagedError("Invalid port");
       result.port = Number(value);
     }
   }
   return result;
 }
-function makeReplacement(source: Source, endpoints: Map<Source["scopes"][number], ScopePlan>): string {
+function makeReplacement(
+  source: Source,
+  endpoints: Map<Source["scopes"][number], ScopePlan>,
+): string {
   for (const scope of source.scopes) {
     const endpoint = endpoints.get(scope);
     if (!endpoint) continue;
     for (const [name, value] of Object.entries(scope.entries)) {
-      if (value && typeof value === "object" && !Array.isArray(value) && (value as Record<string, unknown>).enabled === false) continue;
+      if (
+        value &&
+        typeof value === "object" &&
+        !Array.isArray(value) &&
+        (value as Record<string, unknown>).enabled === false
+      )
+        continue;
       delete scope.entries[name];
     }
     const url = `http://127.0.0.1:${endpoint.port}/mcp`;
     const headers = { Authorization: `Bearer ${endpoint.providerToken}` };
-    scope.entries["kz-codemode"] = source.format === "toml" ? { url, http_headers: headers } : { type: "http", url, headers };
+    scope.entries["kz-codemode"] =
+      source.format === "toml"
+        ? { url, http_headers: headers }
+        : { type: "http", url, headers };
   }
-  return source.format === "toml" ? TOML.stringify(source.root as TOML.JsonMap) : JSON.stringify(source.root, null, 2) + "\n";
+  return source.format === "toml"
+    ? TOML.stringify(source.root as TOML.JsonMap)
+    : JSON.stringify(source.root, null, 2) + "\n";
 }
 async function makePlan(options: SetupOptions, authBindings: OAuthBinding[]) {
-  const discovered = await discoverSources(options.home, options.projects);
-  const enabledScopes = discovered.sources.flatMap((source) => source.scopes.filter((scope) => Object.keys(scope.servers).length).map((scope) => ({ source, scope })));
-  if (options.port + enabledScopes.length - 1 > 65535) throw new Error("Not enough ports for managed provider scopes");
-  for (const spec of Object.values(discovered.servers)) if (spec.transport === "http") {
-    const url = new URL(spec.url);
-    const port = Number(url.port || (url.protocol === "https:" ? 443 : 80));
-    if (["localhost", "127.0.0.1", "::1", "[::1]"].includes(url.hostname) && port >= options.port && port < options.port + enabledScopes.length && url.pathname === "/mcp") throw new Error("Upstream points to the managed gateway listener");
-  }
+  const discovered = await discoverSources(
+    options.home,
+    options.projects,
+    false,
+    options.sources,
+  );
+  const enabledScopes = discovered.sources.flatMap((source) =>
+    source.scopes
+      .filter((scope) => Object.keys(scope.servers).length)
+      .map((scope) => ({ source, scope })),
+  );
+  if (options.port + enabledScopes.length - 1 > 65535)
+    throw new Error("Not enough ports for managed provider scopes");
+  for (const spec of Object.values(discovered.servers))
+    if (spec.transport === "http") {
+      const url = new URL(spec.url);
+      const port = Number(url.port || (url.protocol === "https:" ? 443 : 80));
+      if (
+        ["localhost", "127.0.0.1", "::1", "[::1]"].includes(url.hostname) &&
+        port >= options.port &&
+        port < options.port + enabledScopes.length &&
+        url.pathname === "/mcp"
+      )
+        throw new Error("Upstream points to the managed gateway listener");
+    }
   const allow = options.approvals;
-  for (const approval of allow) if (!discovered.servers[approval.server]) throw new Error(`Unknown approved server: ${approval.server}`);
+  for (const approval of allow)
+    if (!discovered.servers[approval.server])
+      throw new Error(`Unknown approved server: ${approval.server}`);
   if (!allow.length && !options.dryRun) {
-    if (!process.stdin.isTTY || !process.stdout.isTTY) throw new Error("Supply at least one explicitly approved read capability with --allow-read SERVER:TOOL");
-    const reader = createInterface({ input: process.stdin, output: process.stdout });
+    if (!process.stdin.isTTY || !process.stdout.isTTY)
+      throw new ManagedError(
+        "Supply at least one explicitly approved read capability with --allow-read SERVER:TOOL",
+      );
+    const reader = createInterface({
+      input: process.stdin,
+      output: process.stdout,
+    });
     try {
-      console.log(`Discovered upstreams: ${Object.keys(discovered.servers).join(", ")}`);
-      const answer = await reader.question("Approve one exact read-only capability (SERVER:TOOL; empty to cancel): ");
+      console.log(
+        `Discovered upstreams: ${Object.keys(discovered.servers).join(", ")}`,
+      );
+      const answer = await reader.question(
+        "Approve one exact read-only capability (SERVER:TOOL; empty to cancel): ",
+      );
       if (!answer.trim()) throw new Error("Approval cancelled");
       allow.push(parseApproval(answer.trim()));
-      if (!discovered.servers[allow[0].server]) throw new Error("Unknown approved server");
-    } finally { reader.close(); }
+      if (!discovered.servers[allow[0].server])
+        throw new Error("Unknown approved server");
+    } finally {
+      reader.close();
+    }
   }
-  if (!Object.keys(discovered.servers).length && !options.dryRun) throw new Error("No enabled upstream servers found");
-  if (!options.dryRun && !options.acknowledgeWriters) throw new Error("Close providers and editors, then pass --acknowledge-closed-writers; noncooperating writers can overwrite changes");
-  if (!options.dryRun && options.readProbes.some(probe => !allow.some(item => item.server === probe.server && item.tool === probe.tool))) throw new Error("Each --read-probe must name an explicitly approved read tool");
+  if (!Object.keys(discovered.servers).length && !options.dryRun)
+    throw new Error("No enabled upstream servers found");
+  if (!options.dryRun && !options.acknowledgeWriters)
+    throw new ManagedError(
+      "Close providers and editors, then pass --acknowledge-closed-writers; noncooperating writers can overwrite changes",
+    );
+  if (
+    !options.dryRun &&
+    options.readProbes.some(
+      (probe) =>
+        !allow.some(
+          (item) => item.server === probe.server && item.tool === probe.tool,
+        ),
+    )
+  )
+    throw new ManagedError(
+      "Each --read-probe must name an explicitly approved read tool",
+    );
   for (const binding of authBindings) {
-    const verified = resolveOAuthBindings({ version: 1, upstreams: [{ source: binding.source, scope: binding.scope, server: binding.server, resource: binding.resource, profile: binding.profile, trustedOrigins: binding.trustedOrigins }] }, discovered);
-    if (JSON.stringify(verified[0]) !== JSON.stringify(binding)) throw new Error("OAuth source changed during setup");
+    const verified = resolveOAuthBindings(
+      {
+        version: 1,
+        upstreams: [
+          {
+            source: binding.source,
+            scope: binding.scope,
+            server: binding.server,
+            resource: binding.resource,
+            profile: binding.profile,
+            trustedOrigins: binding.trustedOrigins,
+          },
+        ],
+      },
+      discovered,
+    );
+    if (JSON.stringify(verified[0]) !== JSON.stringify(binding))
+      throw new Error("OAuth source changed during setup");
   }
   const endpoints = new Map<Source["scopes"][number], ScopePlan>();
   for (const [index, { source, scope }] of enabledScopes.entries()) {
-    const scopeAllow = allow.filter((item) => Object.hasOwn(scope.servers, item.server));
-    const readProbe = options.readProbes.find(probe => Object.hasOwn(scope.servers, probe.server) && scopeAllow.some(item => item.server === probe.server && item.tool === probe.tool));
-    if (!options.dryRun && !readProbe) throw new Error(`No approved --read-probe for scope containing ${Object.keys(scope.servers).join(", ")}; provider files unchanged`);
-    const bindings = authBindings.filter((binding) => binding.source === source.real && binding.scope.length === scope.path.length && binding.scope.every((part, i) => part === scope.path[i]));
-    endpoints.set(scope, { dir: join(options.dir, "scopes", String(index)), port: options.port + index, providerToken: randomBytes(32).toString("hex"), controlToken: randomBytes(32).toString("hex"), config: { servers: applyOAuthBindings(scope.servers, bindings), policy: { allow: scopeAllow } }, readProbe });
+    const scopeAllow = allow.filter((item) =>
+      Object.hasOwn(scope.servers, item.server),
+    );
+    const readProbe = options.readProbes.find(
+      (probe) =>
+        Object.hasOwn(scope.servers, probe.server) &&
+        scopeAllow.some(
+          (item) => item.server === probe.server && item.tool === probe.tool,
+        ),
+    );
+    if (!options.dryRun && !readProbe)
+      throw new ManagedError(
+        "No approved --read-probe for a provider scope; provider files unchanged",
+      );
+    const bindings = authBindings.filter(
+      (binding) =>
+        binding.source === source.real &&
+        binding.scope.length === scope.path.length &&
+        binding.scope.every((part, i) => part === scope.path[i]),
+    );
+    endpoints.set(scope, {
+      dir: join(options.dir, "scopes", String(index)),
+      port: options.port + index,
+      providerToken: randomBytes(32).toString("hex"),
+      controlToken: randomBytes(32).toString("hex"),
+      config: {
+        servers: applyOAuthBindings(scope.servers, bindings),
+        policy: { allow: scopeAllow },
+      },
+      readProbe,
+    });
   }
   const entries: MigrationEntry[] = [];
   for (const source of discovered.sources) {
     if (!source.scopes.length) continue;
     const info = await lstat(source.path);
-    if (!info.isFile() || info.isSymbolicLink()) throw new Error(`Cannot migrate non-regular file: ${source.path}`);
+    if (!info.isFile() || info.isSymbolicLink())
+      throw new Error(`Cannot migrate non-regular file: ${source.path}`);
     const replacement = makeReplacement(source, endpoints);
-    if (replacement !== source.text) entries.push({ path: source.path, original: source.text, replacement, mode: info.mode & 0o777 });
+    if (replacement !== source.text)
+      entries.push({
+        path: source.path,
+        original: source.text,
+        replacement,
+        mode: info.mode & 0o777,
+      });
   }
-  if (!entries.length && !options.dryRun) throw new Error("No provider configurations to migrate");
-  return { config: { servers: discovered.servers, policy: { allow } }, scopes: [...endpoints.values()], entries, warnings: discovered.warnings };
+  if (!entries.length && !options.dryRun)
+    throw new Error("No provider configurations to migrate");
+  return {
+    config: { servers: discovered.servers, policy: { allow } },
+    scopes: [...endpoints.values()],
+    entries,
+    warnings: discovered.warnings,
+    selection: options.sources?.length
+      ? discovered.sources.map((source) => source.real)
+      : undefined,
+  };
 }
-export async function probe(port: number, approvals: Approval[], readProbe?: SetupOptions["readProbe"], token?: string) {
+export async function probe(
+  port: number,
+  approvals: Approval[],
+  readProbe?: SetupOptions["readProbe"],
+  token?: string,
+) {
   const client = new Client({ name: "kz-codemode-setup", version: "1" });
   try {
-    await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`), token ? { requestInit: { headers: { Authorization: `Bearer ${token}` } } } : undefined));
+    await client.connect(
+      new StreamableHTTPClientTransport(
+        new URL(`http://127.0.0.1:${port}/mcp`),
+        token
+          ? { requestInit: { headers: { Authorization: `Bearer ${token}` } } }
+          : undefined,
+      ),
+    );
     const tools = (await client.listTools()).tools.map((t) => t.name).sort();
-    if (tools.join(",") !== "execute,search") throw new Error("Unexpected managed gateway tool surface");
+    if (tools.join(",") !== "execute,search")
+      throw new Error("Unexpected managed gateway tool surface");
     for (const identity of approvals) {
-      const response = await client.callTool({ name: "search", arguments: identity });
+      const response = await client.callTool({
+        name: "search",
+        arguments: identity,
+      });
       const content = response.content as { type: string; text?: string }[];
-      const found = JSON.parse(content[0]?.text ?? "[]") as { permission?: { allowed?: boolean }; inputSchema?: unknown }[];
-      if (found.length !== 1 || !found[0].permission?.allowed || !found[0].inputSchema) throw new Error(`Approved tool unavailable: ${identity.server}:${identity.tool}`);
+      const found = JSON.parse(content[0]?.text ?? "[]") as {
+        permission?: { allowed?: boolean };
+        inputSchema?: unknown;
+      }[];
+      if (
+        found.length !== 1 ||
+        !found[0].permission?.allowed ||
+        !found[0].inputSchema
+      )
+        throw new Error(
+          `Approved tool unavailable: ${identity.server}:${identity.tool}`,
+        );
     }
     if (readProbe) {
-      const result = await client.callTool({ name: "execute", arguments: { code: "return await mcp.call(args.server, args.tool, args.arguments);", arguments: readProbe } });
-      if (result.isError) throw new Error("Approved read dispatch smoke failed");
+      const result = await client.callTool({
+        name: "execute",
+        arguments: {
+          code: "return await mcp.call(args.server, args.tool, args.arguments);",
+          arguments: readProbe,
+        },
+      });
+      if (result.isError)
+        throw new Error("Approved read dispatch smoke failed");
       const content = result.content as Array<{ type: string; text?: string }>;
-      let execution: { status?: string; trace?: { records?: Array<{ server?: string; tool?: string; status?: string }> } };
-      try { execution = JSON.parse(content.find((item) => item.type === "text")?.text ?? ""); }
-      catch { throw new Error("Approved read dispatch smoke returned an invalid execution result"); }
-      if (execution.status !== "succeeded" || !execution.trace?.records?.some((record) => record.server === readProbe.server && record.tool === readProbe.tool && record.status === "success")) {
-        throw new Error("Approved read dispatch smoke did not verify the requested upstream call");
+      let execution: {
+        status?: string;
+        trace?: {
+          records?: Array<{ server?: string; tool?: string; status?: string }>;
+        };
+      };
+      try {
+        execution = JSON.parse(
+          content.find((item) => item.type === "text")?.text ?? "",
+        );
+      } catch {
+        throw new Error(
+          "Approved read dispatch smoke returned an invalid execution result",
+        );
+      }
+      if (
+        execution.status !== "succeeded" ||
+        !execution.trace?.records?.some(
+          (record) =>
+            record.server === readProbe.server &&
+            record.tool === readProbe.tool &&
+            record.status === "success",
+        )
+      ) {
+        throw new Error(
+          "Approved read dispatch smoke did not verify the requested upstream call",
+        );
       }
     }
-  } finally { await client.close(); }
+  } finally {
+    await client.close();
+  }
 }
-async function prepare(config: Config, options: SetupOptions): Promise<Runtime> {
-  const release = await installRelease(packageRoot, join(options.dir, "..", "..", "releases"));
+async function prepare(
+  config: Config,
+  options: SetupOptions,
+): Promise<Runtime> {
+  const release = await installRelease(
+    packageRoot,
+    join(options.dir, "..", "..", "releases"),
+  );
   await verifyRelease(release.path, release.digest, process.versions.modules);
   const releaseImage = `${image}-${release.digest}`;
-  const iidFile = join(options.dir, `image-${randomBytes(16).toString("hex")}.iid`);
+  const iidFile = join(
+    options.dir,
+    `image-${randomBytes(16).toString("hex")}.iid`,
+  );
   let imageId: string;
   try {
-    const built = spawnSync("docker", ["build", "--no-cache", "--iidfile", iidFile, "-t", releaseImage, join(release.path, "sandbox")], { stdio: "ignore" });
-    if (built.error) throw new Error("Docker executable unavailable");
-    if (built.status !== 0) throw new Error("Sandbox image build failed; check Docker availability");
+    const built = spawnSync(
+      "docker",
+      [
+        "build",
+        "--no-cache",
+        "--iidfile",
+        iidFile,
+        "-t",
+        releaseImage,
+        join(release.path, "sandbox"),
+      ],
+      { stdio: "ignore" },
+    );
+    if (built.error) throw new ManagedError("Docker executable unavailable");
+    if (built.status !== 0)
+      throw new ManagedError(
+        "Sandbox image build failed; check Docker availability",
+      );
     imageId = (await readFile(iidFile, "utf8")).trim();
-    if (!/^sha256:[0-9a-f]{64}$/.test(imageId)) throw new Error("Sandbox image build returned an invalid image ID");
-  } finally { await rm(iidFile, { force: true }); }
-  const gate = await verifyIsolationProfileGate({ image: imageId, expectedImageId: imageId });
-  if (!gate.approved) throw new Error("Docker sandbox isolation profile not approved");
+    if (!/^sha256:[0-9a-f]{64}$/.test(imageId))
+      throw new Error("Sandbox image build returned an invalid image ID");
+  } finally {
+    await rm(iidFile, { force: true });
+  }
+  const gate = await verifyIsolationProfileGate({
+    image: imageId,
+    expectedImageId: imageId,
+  });
+  if (!gate.approved)
+    throw new ManagedError("Docker sandbox isolation profile not approved");
   await chmod(options.dir, 0o700);
-  await writeFile(join(options.dir, "gateway.yaml"), yaml(config), { mode: 0o600, flag: "wx" });
+  await writeFile(join(options.dir, "gateway.yaml"), yaml(config), {
+    mode: 0o600,
+    flag: "wx",
+  });
   const token = options.controlToken ?? randomBytes(32).toString("hex");
   const generation = randomBytes(32).toString("hex");
-  const desired: Runtime = { version: 1, image: imageId, imageId: gate.imageId, port: options.port, pid: 0, token, providerToken: options.providerToken, release: release.path, releaseDigest: release.digest, generation, nodeAbi: process.versions.modules };
-  await writeDurable(join(options.dir, "desired.json"), JSON.stringify(desired));
+  const desired: Runtime = {
+    version: 1,
+    image: imageId,
+    imageId: gate.imageId,
+    port: options.port,
+    pid: 0,
+    token,
+    providerToken: options.providerToken,
+    release: release.path,
+    releaseDigest: release.digest,
+    generation,
+    nodeAbi: process.versions.modules,
+  };
+  await writeDurable(
+    join(options.dir, "desired.json"),
+    JSON.stringify(desired),
+  );
   await verifyRelease(release.path, release.digest, process.versions.modules);
-  const child = spawn(process.execPath, [join(release.path, "dist/cli.js"), "managed-serve", "--runtime", options.dir], { detached: true, stdio: ["pipe", "ignore", "ignore"] });
+  const child = spawn(
+    process.execPath,
+    [
+      join(release.path, "dist/cli.js"),
+      "managed-serve",
+      "--runtime",
+      options.dir,
+    ],
+    { detached: true, stdio: ["pipe", "ignore", "ignore"] },
+  );
   if (!child.pid) throw new Error("Unable to launch managed gateway");
   const runtime = { ...desired, pid: child.pid };
   try {
@@ -185,71 +568,152 @@ async function prepare(config: Config, options: SetupOptions): Promise<Runtime> 
     child.unref();
     for (let i = 0; i < 100; i++) {
       let ready = "";
-      try { ready = await readFile(join(options.dir, `ready-${token}`), "utf8"); }
-      catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
-      if (ready === String(child.pid)) { await probe(options.port, options.approvals, options.readProbe, runtime.providerToken); return runtime; }
-      if (child.exitCode !== null) throw new Error("Managed gateway exited before readiness");
+      try {
+        ready = await readFile(join(options.dir, `ready-${token}`), "utf8");
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      }
+      if (ready === String(child.pid)) {
+        await probe(
+          options.port,
+          options.approvals,
+          options.readProbe,
+          runtime.providerToken,
+        );
+        return runtime;
+      }
+      if (child.exitCode !== null)
+        throw new Error("Managed gateway exited before readiness");
       await delay(100);
     }
     throw new Error("Managed gateway readiness timeout");
   } catch (error) {
-    await withManagedLock(options.dir, "ownership.lock", () => rm(join(options.dir, "desired.json"), { force: true }));
-    try { await stop(runtime); } catch { /* listener may not have started */ }
+    await withManagedLock(options.dir, "ownership.lock", () =>
+      rm(join(options.dir, "desired.json"), { force: true }),
+    );
+    try {
+      await stop(runtime);
+    } catch {
+      /* listener may not have started */
+    }
     throw error;
   }
 }
-export async function ensureRuntime(dir: string, launch = spawn, verify = verifyRelease) {
+export async function ensureRuntime(
+  dir: string,
+  launch = spawn,
+  verify = verifyRelease,
+) {
   const path = join(dir, "runtime.json");
   let runtime: Runtime;
-  try { runtime = JSON.parse(await readFile(path, "utf8")) as Runtime; }
-  catch (error) {
+  try {
+    runtime = JSON.parse(await readFile(path, "utf8")) as Runtime;
+  } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    runtime = JSON.parse(await readFile(join(dir, "desired.json"), "utf8")) as Runtime;
+    runtime = JSON.parse(
+      await readFile(join(dir, "desired.json"), "utf8"),
+    ) as Runtime;
   }
   try {
-    const response = await fetch(`http://127.0.0.1:${runtime.port}/_managed/health`, { headers: { authorization: `Bearer ${runtime.token}` }, signal: AbortSignal.timeout(2000) });
-    if (response.status !== 204) throw new Error("Managed gateway port is occupied by an unrecognized service");
+    const response = await fetch(
+      `http://127.0.0.1:${runtime.port}/_managed/health`,
+      {
+        headers: { authorization: `Bearer ${runtime.token}` },
+        signal: AbortSignal.timeout(2000),
+      },
+    );
+    if (response.status !== 204)
+      throw new Error(
+        "Managed gateway port is occupied by an unrecognized service",
+      );
     return;
   } catch (error) {
-    if (!(error instanceof TypeError) || (error.cause as NodeJS.ErrnoException | undefined)?.code !== "ECONNREFUSED") throw error;
+    if (
+      !(error instanceof TypeError) ||
+      (error.cause as NodeJS.ErrnoException | undefined)?.code !==
+        "ECONNREFUSED"
+    )
+      throw error;
   }
-  const desired = JSON.parse(await readFile(join(dir, "desired.json"), "utf8")) as Runtime;
-  if (!desired.generation || desired.token !== runtime.token) throw new Error("Managed runtime ownership mismatch");
-  if (!desired.release || !desired.releaseDigest || !desired.nodeAbi) throw new Error("Managed runtime release metadata missing; rebuild and reinstall the managed release");
+  const desired = JSON.parse(
+    await readFile(join(dir, "desired.json"), "utf8"),
+  ) as Runtime;
+  if (!desired.generation || desired.token !== runtime.token)
+    throw new Error("Managed runtime ownership mismatch");
+  if (!desired.release || !desired.releaseDigest || !desired.nodeAbi)
+    throw new Error(
+      "Managed runtime release metadata missing; rebuild and reinstall the managed release",
+    );
   await verify(desired.release, desired.releaseDigest, desired.nodeAbi);
   await rm(path, { force: true });
   await rm(join(dir, `ready-${runtime.token}`), { force: true });
-  const child = launch(process.execPath, [join(desired.release, "dist/cli.js"), "managed-serve", "--runtime", dir], { detached: true, stdio: ["pipe", "ignore", "ignore"] });
+  const child = launch(
+    process.execPath,
+    [join(desired.release, "dist/cli.js"), "managed-serve", "--runtime", dir],
+    { detached: true, stdio: ["pipe", "ignore", "ignore"] },
+  );
   if (!child.pid) throw new Error("Unable to relaunch managed gateway");
   try {
     child.stdin.end(`${desired.generation}\n`);
     child.unref();
     for (let i = 0; i < 100; i++) {
       try {
-        const health = await fetch(`http://127.0.0.1:${runtime.port}/_managed/health`, { headers: { authorization: `Bearer ${runtime.token}` }, signal: AbortSignal.timeout(500) });
+        const health = await fetch(
+          `http://127.0.0.1:${runtime.port}/_managed/health`,
+          {
+            headers: { authorization: `Bearer ${runtime.token}` },
+            signal: AbortSignal.timeout(500),
+          },
+        );
         if (health.status === 204) return;
-      } catch { /* wait for managed listener */ }
+      } catch {
+        /* wait for managed listener */
+      }
       if (child.exitCode !== null) break;
       await delay(100);
     }
     throw new Error("Managed gateway failed to relaunch");
   } catch (error) {
-    try { await stop(runtime); } catch { /* no authenticated listener */ }
+    try {
+      await stop(runtime);
+    } catch {
+      /* no authenticated listener */
+    }
     throw error;
   }
 }
 
 async function stop(runtime: Runtime) {
-  const response = await fetch(`http://127.0.0.1:${runtime.port}/_managed/shutdown`, {
-    method: "POST", headers: { authorization: `Bearer ${runtime.token}` }, signal: AbortSignal.timeout(3000),
-  });
-  if (response.status !== 204) throw new Error("Managed gateway ownership could not be verified; refusing shutdown");
+  const response = await fetch(
+    `http://127.0.0.1:${runtime.port}/_managed/shutdown`,
+    {
+      method: "POST",
+      headers: { authorization: `Bearer ${runtime.token}` },
+      signal: AbortSignal.timeout(3000),
+    },
+  );
+  if (response.status !== 204)
+    throw new Error(
+      "Managed gateway ownership could not be verified; refusing shutdown",
+    );
   for (let i = 0; i < 100; i++) {
     try {
-      const health = await fetch(`http://127.0.0.1:${runtime.port}/_managed/health`, { headers: { authorization: `Bearer ${runtime.token}` }, signal: AbortSignal.timeout(500) });
-      if (health.status !== 204) throw new Error("Managed gateway ownership changed during shutdown");
+      const health = await fetch(
+        `http://127.0.0.1:${runtime.port}/_managed/health`,
+        {
+          headers: { authorization: `Bearer ${runtime.token}` },
+          signal: AbortSignal.timeout(500),
+        },
+      );
+      if (health.status !== 204)
+        throw new Error("Managed gateway ownership changed during shutdown");
     } catch (error) {
-      if (error instanceof TypeError && (error.cause as NodeJS.ErrnoException | undefined)?.code === "ECONNREFUSED") return;
+      if (
+        error instanceof TypeError &&
+        (error.cause as NodeJS.ErrnoException | undefined)?.code ===
+          "ECONNREFUSED"
+      )
+        return;
       throw error;
     }
     await delay(50);
@@ -259,81 +723,222 @@ async function stop(runtime: Runtime) {
 const production: SetupSeam = { prepare, stop };
 async function scopeDirectories(dir: string) {
   try {
-    const record = JSON.parse(await readFile(join(dir, "preparation.json"), "utf8")) as { scopes?: { dir: string }[] };
-    return record.scopes?.map(scope => scope.dir) ?? [dir];
+    const record = JSON.parse(
+      await readFile(join(dir, "preparation.json"), "utf8"),
+    ) as { scopes?: { dir: string }[] };
+    return record.scopes?.map((scope) => scope.dir) ?? [dir];
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return [dir];
     throw error;
   }
 }
-async function stopScopes(dir: string, stopRuntime: SetupSeam["stop"], beforeOwnershipLock?: () => void) {
+async function stopScopes(
+  dir: string,
+  stopRuntime: SetupSeam["stop"],
+  beforeOwnershipLock?: () => void,
+) {
   const stopped = new Set<string>();
   for (const scope of await scopeDirectories(dir)) {
     let runtime: Runtime;
-    try { runtime = JSON.parse(await readFile(join(scope, "desired.json"), "utf8")) as Runtime; }
-    catch (error) {
+    try {
+      runtime = JSON.parse(
+        await readFile(join(scope, "desired.json"), "utf8"),
+      ) as Runtime;
+    } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-      try { runtime = JSON.parse(await readFile(join(scope, "runtime.json"), "utf8")) as Runtime; }
-      catch (missing) { if ((missing as NodeJS.ErrnoException).code === "ENOENT") continue; throw missing; }
+      try {
+        runtime = JSON.parse(
+          await readFile(join(scope, "runtime.json"), "utf8"),
+        ) as Runtime;
+      } catch (missing) {
+        if ((missing as NodeJS.ErrnoException).code === "ENOENT") continue;
+        throw missing;
+      }
     }
     beforeOwnershipLock?.();
-    await withManagedLock(scope, "ownership.lock", () => rm(join(scope, "desired.json"), { force: true }));
-    try { await stopRuntime(runtime); }
-    catch (error) { if (!(error instanceof TypeError) || (error.cause as NodeJS.ErrnoException | undefined)?.code !== "ECONNREFUSED") throw error; }
+    await withManagedLock(scope, "ownership.lock", () =>
+      rm(join(scope, "desired.json"), { force: true }),
+    );
+    try {
+      await stopRuntime(runtime);
+    } catch (error) {
+      if (
+        !(error instanceof TypeError) ||
+        (error.cause as NodeJS.ErrnoException | undefined)?.code !==
+          "ECONNREFUSED"
+      )
+        throw error;
+    }
     stopped.add(`${runtime.port}:${runtime.token}`);
   }
   return stopped;
 }
-export async function setup(options: SetupOptions, seam: SetupSeam = production) {
+export async function setup(
+  options: SetupOptions,
+  seam: SetupSeam = production,
+) {
+  let existing = false;
+  try {
+    await lstat(join(options.dir, "manifest.json"));
+    existing = true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
+  const selected = options.sources?.length
+    ? [
+        ...new Set(
+          await Promise.all(
+            options.sources.map(async (path) => {
+              try {
+                return await realpath(path);
+              } catch {
+                throw new DiscoveryError(
+                  "Selected source is missing or unreadable",
+                  { path },
+                );
+              }
+            }),
+          ),
+        ),
+      ]
+    : undefined;
+  if (existing && selected)
+    await verifyMigrationSelection(options.dir, selected);
   let mapping: AuthConfig | undefined;
   let authBindings: OAuthBinding[] = [];
   if (options.authConfig) {
     mapping = parseAuthConfig(await readFile(options.authConfig, "utf8"));
-    authBindings = await resolvePersistedOAuthBindings(mapping, await discoverSources(options.home, options.projects, true), options.dir);
+    authBindings = await resolvePersistedOAuthBindings(
+      mapping,
+      await discoverSources(
+        options.home,
+        options.projects,
+        true,
+        options.sources,
+      ),
+      options.dir,
+    );
     for (const binding of authBindings) {
-      const selector = ["kz-codemode", "auth", "login", "--auth-config", options.authConfig, "--source", binding.source, "--scope", JSON.stringify(binding.scope), "--server", binding.server, ...options.projects.flatMap(project => ["--project", project])];
-      if (options.dryRun) { console.log(`OAuth mapping: ${JSON.stringify(binding)}`); continue; }
+      const selector = [
+        "kz-codemode",
+        "auth",
+        "login",
+        "--auth-config",
+        options.authConfig,
+        "--source",
+        binding.source,
+        "--scope",
+        JSON.stringify(binding.scope),
+        "--server",
+        binding.server,
+        ...options.projects.flatMap((project) => ["--project", project]),
+      ];
+      if (options.dryRun) {
+        console.log(`OAuth mapping: ${JSON.stringify(binding)}`);
+        continue;
+      }
       const identity = storeForBinding(binding, options.home);
       let present = false;
       try {
         await lstat(identity.directory);
-        const store = await OAuthStore.open(identity.directory, identity.resource, identity.scope, identity.profile, identity.trustedOrigins);
-        const provider = await StoredOAuthProvider.create(store, { redirectUrl: "http://127.0.0.1/callback", onAuthorization: () => { throw new Error("Interactive authorization forbidden"); } });
+        const store = await OAuthStore.open(
+          identity.directory,
+          identity.resource,
+          identity.scope,
+          identity.profile,
+          identity.trustedOrigins,
+        );
+        const provider = await StoredOAuthProvider.create(store, {
+          redirectUrl: "http://127.0.0.1/callback",
+          onAuthorization: () => {
+            throw new Error("Interactive authorization forbidden");
+          },
+        });
         present = !!(await provider.tokens());
-      } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
-      if (!present) throw new Error(`OAuth login required; run: ${selector.map(value => `'${value.replace(/'/g, "'\\''")}'`).join(" ")}`);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      }
+      if (!present)
+        throw new ManagedError(
+          `OAuth login required; run with argument array: ${JSON.stringify(selector).replace(/[\u007f-\u009f\u2028\u2029]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`)}`,
+        );
     }
   }
-  let existing = false;
-  try { await lstat(join(options.dir, "manifest.json")); existing = true; }
-  catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
-  if (existing && await migrationState(options.dir) === "preparing" && !options.dryRun) {
-    await withMigrationLock(options.dir, () => rollbackMigration(options.dir));
+  if (
+    existing &&
+    (await migrationState(options.dir)) === "preparing" &&
+    !options.dryRun
+  ) {
+    await recoverPreparingMigration(options.dir, selected);
   }
-  if (existing && await migrationState(options.dir) === "rolled-back") {
-    if (!options.dryRun) await withMigrationLock(options.dir, async () => {
-      await stopScopes(options.dir, seam.stop);
-      const archive = join(options.dir, `completed-${randomBytes(8).toString("hex")}`);
-      await mkdir(archive, { mode: 0o700 });
-      await rename(join(options.dir, "manifest.json"), join(archive, "manifest.json"));
-      try { await rename(join(options.dir, "backups"), join(archive, "backups")); }
-      catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
-      for (const name of ["runtime.json", "gateway.yaml", "runtime", "preparation.json", "scopes"]) await rm(join(options.dir, name), { recursive: true, force: true });
-    });
+  if (existing && (await migrationState(options.dir)) === "rolled-back") {
+    if (!options.dryRun)
+      await withMigrationLock(options.dir, async () => {
+        await stopScopes(options.dir, seam.stop);
+        const archive = join(
+          options.dir,
+          `completed-${randomBytes(8).toString("hex")}`,
+        );
+        await mkdir(archive, { mode: 0o700 });
+        await rename(
+          join(options.dir, "manifest.json"),
+          join(archive, "manifest.json"),
+        );
+        try {
+          await rename(join(options.dir, "backups"), join(archive, "backups"));
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+        }
+        for (const name of [
+          "runtime.json",
+          "gateway.yaml",
+          "runtime",
+          "preparation.json",
+          "scopes",
+        ])
+          await rm(join(options.dir, name), { recursive: true, force: true });
+      });
     existing = false;
   }
   if (existing) {
     if (options.dryRun) {
-      await verifyActiveMigration(options.dir);
-      console.log("Dry run: existing managed migration verified; no changes made.");
+      const selected = options.sources?.length
+        ? (
+            await discoverSources(
+              options.home,
+              options.projects,
+              true,
+              options.sources,
+            )
+          ).sources.map((source) => source.real)
+        : undefined;
+      await verifyActiveMigration(options.dir, selected);
+      console.log(
+        "Dry run: existing managed migration verified; no changes made.",
+      );
       return;
     }
     await withMigrationLock(options.dir, async () => {
-      await verifyActiveMigration(options.dir);
-      const current = await discoverSources(options.home, options.projects, true);
-      if (Object.keys(current.servers).length) throw new Error("New upstream configurations require explicit migration planning");
+      const current = await discoverSources(
+        options.home,
+        options.projects,
+        true,
+        options.sources,
+      );
+      await verifyActiveMigration(
+        options.dir,
+        options.sources?.length
+          ? current.sources.map((source) => source.real)
+          : undefined,
+      );
+      if (Object.keys(current.servers).length)
+        throw new Error(
+          "New upstream configurations require explicit migration planning",
+        );
       if (seam.ensure) await seam.ensure(options.dir);
-      else for (const scope of await scopeDirectories(options.dir)) await ensureRuntime(scope);
+      else
+        for (const scope of await scopeDirectories(options.dir))
+          await ensureRuntime(scope);
       await (seam.check ?? checkManaged)(options.dir);
     });
     console.log("Managed setup already active; no changes made.");
@@ -342,72 +947,174 @@ export async function setup(options: SetupOptions, seam: SetupSeam = production)
   if (!options.dryRun) {
     await withMigrationLock(options.dir, async () => {
       const marker = join(options.dir, "preparation.json");
-      try { await lstat(marker); }
-      catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return; throw error; }
+      try {
+        await lstat(marker);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+        throw error;
+      }
       await stopScopes(options.dir, seam.stop);
-      for (const name of ["runtime.json", "gateway.yaml", "runtime", "backups", "scopes"]) await rm(join(options.dir, name), { recursive: true, force: true });
+      for (const name of [
+        "runtime.json",
+        "gateway.yaml",
+        "runtime",
+        "backups",
+        "scopes",
+      ])
+        await rm(join(options.dir, name), { recursive: true, force: true });
       await rm(marker, { force: true });
     });
   }
   const plan = await makePlan(options, authBindings);
   for (const warning of plan.warnings) console.error(warning);
-  if (options.dryRun) { console.log(`Dry run: ${plan.entries.length} provider file(s), ${Object.keys(plan.config.servers).length} upstream(s); no changes made.`); return; }
+  if (options.dryRun) {
+    console.log(
+      `Dry run: ${plan.entries.length} provider file(s), ${Object.keys(plan.config.servers).length} upstream(s); no changes made.`,
+    );
+    return;
+  }
   await withMigrationLock(options.dir, async () => {
-    for (const path of ["manifest.json", "runtime.json", "gateway.yaml", "runtime", "backups"]) {
-      try { await lstat(join(options.dir, path)); throw new Error(`Managed state already exists: ${path}; use doctor or rollback`); }
-      catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+    for (const path of [
+      "manifest.json",
+      "runtime.json",
+      "gateway.yaml",
+      "runtime",
+      "backups",
+    ]) {
+      try {
+        await lstat(join(options.dir, path));
+        throw new Error(
+          `Managed state already exists: ${path}; use doctor or rollback`,
+        );
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      }
     }
     const runtimes: Runtime[] = [];
     const preparation = join(options.dir, "preparation.json");
     if (mapping) {
       const target = join(options.dir, "oauth-bindings.yaml");
-      try { await writeDurable(target, JSON.stringify(mapping)); }
-      catch (error) {
+      try {
+        await writeDurable(target, JSON.stringify(mapping));
+      } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-        if (JSON.stringify(parseAuthConfig(await readFile(target, "utf8"))) !== JSON.stringify(mapping)) throw new Error("OAuth mapping differs from the validated managed binding");
+        if (
+          JSON.stringify(parseAuthConfig(await readFile(target, "utf8"))) !==
+          JSON.stringify(mapping)
+        )
+          throw new Error(
+            "OAuth mapping differs from the validated managed binding",
+          );
       }
     }
-    await writeDurable(preparation, JSON.stringify({ version: 2, scopes: plan.scopes.map(({ dir, port, providerToken, controlToken }) => ({ dir, port, providerToken, controlToken })) }));
+    await writeDurable(
+      preparation,
+      JSON.stringify({
+        version: 2,
+        scopes: plan.scopes.map(
+          ({ dir, port, providerToken, controlToken }) => ({
+            dir,
+            port,
+            providerToken,
+            controlToken,
+          }),
+        ),
+      }),
+    );
     try {
       await mkdir(join(options.dir, "scopes"), { mode: 0o700 });
       for (const scope of plan.scopes) {
         await mkdir(scope.dir, { mode: 0o700 });
-        runtimes.push(await seam.prepare(scope.config, { ...options, dir: scope.dir, port: scope.port, providerToken: scope.providerToken, controlToken: scope.controlToken, approvals: scope.config.policy.allow, readProbe: scope.readProbe }));
+        runtimes.push(
+          await seam.prepare(scope.config, {
+            ...options,
+            dir: scope.dir,
+            port: scope.port,
+            providerToken: scope.providerToken,
+            controlToken: scope.controlToken,
+            approvals: scope.config.policy.allow,
+            readProbe: scope.readProbe,
+          }),
+        );
       }
-      await applyMigration(options.dir, plan.entries, undefined, seam.beforeCompare, seam.replace);
+      await applyMigration(
+        options.dir,
+        plan.entries,
+        undefined,
+        seam.beforeCompare,
+        seam.replace,
+        plan.selection,
+      );
       if (seam.check || seam === production) {
-        try { await (seam.check ?? checkManaged)(options.dir); }
-        catch (error) { await rollbackMigration(options.dir); throw error; }
+        try {
+          await (seam.check ?? checkManaged)(options.dir);
+        } catch (error) {
+          await rollbackMigration(options.dir);
+          throw error;
+        }
       }
     } catch (error) {
       let journalExists = false;
-      try { await lstat(join(options.dir, "manifest.json")); journalExists = true; }
-      catch (missing) { if ((missing as NodeJS.ErrnoException).code !== "ENOENT") throw missing; }
-      if (!journalExists || await migrationState(options.dir) === "rolled-back") {
+      try {
+        await lstat(join(options.dir, "manifest.json"));
+        journalExists = true;
+      } catch (missing) {
+        if ((missing as NodeJS.ErrnoException).code !== "ENOENT") throw missing;
+      }
+      if (
+        !journalExists ||
+        (await migrationState(options.dir)) === "rolled-back"
+      ) {
         const stopped = await stopScopes(options.dir, seam.stop);
         for (const runtime of runtimes.reverse()) {
-          if (seam !== production && !stopped.has(`${runtime.port}:${runtime.token}`)) await seam.stop(runtime);
+          if (
+            seam !== production &&
+            !stopped.has(`${runtime.port}:${runtime.token}`)
+          )
+            await seam.stop(runtime);
         }
         if (!journalExists) {
-          await rm(join(options.dir, "scopes"), { recursive: true, force: true });
+          await rm(join(options.dir, "scopes"), {
+            recursive: true,
+            force: true,
+          });
           await rm(preparation, { force: true });
         }
       }
       throw error;
     }
   });
-  console.log("Managed setup complete. Reconnect MCP clients to use the gateway.");
+  console.log(
+    "Managed setup complete. Reconnect MCP clients to use the gateway.",
+  );
 }
-export async function startOwnedRuntime(dir: string, command: string, start: (runtime: Runtime) => Promise<() => Promise<void>>) {
+export async function startOwnedRuntime(
+  dir: string,
+  command: string,
+  start: (runtime: Runtime) => Promise<() => Promise<void>>,
+) {
   return withManagedLock(dir, "ownership.lock", async () => {
-    const desired = JSON.parse(await readFile(join(dir, "desired.json"), "utf8")) as Runtime;
-    if (desired.nodeAbi && desired.nodeAbi !== process.versions.modules) throw new Error("Managed runtime Node ABI changed; rebuild the installed release");
-    if (!desired.generation || command !== `${desired.generation}\n`) throw new Error("Managed launcher did not authorize startup");
+    const desired = JSON.parse(
+      await readFile(join(dir, "desired.json"), "utf8"),
+    ) as Runtime;
+    if (desired.nodeAbi && desired.nodeAbi !== process.versions.modules)
+      throw new ManagedError(
+        "Managed runtime Node ABI changed; rebuild the installed release",
+      );
+    if (!desired.generation || command !== `${desired.generation}\n`)
+      throw new Error("Managed launcher did not authorize startup");
     const runtime = { ...desired, pid: process.pid };
     await writeDurable(join(dir, "runtime.json"), JSON.stringify(runtime));
     const close = await start(runtime);
-    try { await writeDurable(join(dir, `ready-${runtime.token}`), String(process.pid)); }
-    catch (error) { await close(); throw error; }
+    try {
+      await writeDurable(
+        join(dir, `ready-${runtime.token}`),
+        String(process.pid),
+      );
+    } catch (error) {
+      await close();
+      throw error;
+    }
     return { runtime, close };
   });
 }
@@ -416,32 +1123,67 @@ export async function serveManaged(dir: string) {
   for await (const chunk of process.stdin) command += String(chunk);
   let close: (() => Promise<void>) | undefined;
   let marker = "";
-  const shutdown = () => { void close?.().finally(async () => { await rm(marker, { force: true }); process.exit(); }); };
-  const owned = await startOwnedRuntime(dir, command, async runtime => {
+  const shutdown = () => {
+    void close?.().finally(async () => {
+      await rm(marker, { force: true });
+      process.exit();
+    });
+  };
+  const owned = await startOwnedRuntime(dir, command, async (runtime) => {
     marker = join(dir, `ready-${runtime.token}`);
-    const gateway = await startGateway(await loadConfig(join(dir, "gateway.yaml")), runtime.port, { managed: true, managedToken: runtime.providerToken, managedControl: { token: runtime.token, shutdown }, sandbox: { image: runtime.image, expectedImageId: runtime.imageId }, oauthDirectory: oauthDefaultDirectory() });
+    const gateway = await startGateway(
+      await loadConfig(join(dir, "gateway.yaml")),
+      runtime.port,
+      {
+        managed: true,
+        managedToken: runtime.providerToken,
+        managedControl: { token: runtime.token, shutdown },
+        sandbox: { image: runtime.image, expectedImageId: runtime.imageId },
+        oauthDirectory: oauthDefaultDirectory(),
+      },
+    );
     return gateway.close;
   });
   close = owned.close;
-  for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, shutdown);
+  for (const signal of ["SIGINT", "SIGTERM"] as const)
+    process.once(signal, shutdown);
 }
 async function checkScope(dir: string) {
-  const runtime = JSON.parse(await readFile(join(dir, "runtime.json"), "utf8")) as Runtime;
+  const runtime = JSON.parse(
+    await readFile(join(dir, "runtime.json"), "utf8"),
+  ) as Runtime;
   const marker = await readFile(join(dir, `ready-${runtime.token}`), "utf8");
-  if (marker !== String(runtime.pid)) throw new Error("Managed gateway readiness marker mismatch");
-  const health = await fetch(`http://127.0.0.1:${runtime.port}/_managed/health`, { headers: { authorization: `Bearer ${runtime.token}` }, signal: AbortSignal.timeout(3000) });
-  if (health.status !== 204) throw new Error("Managed gateway ownership could not be verified");
+  if (marker !== String(runtime.pid))
+    throw new Error("Managed gateway readiness marker mismatch");
+  const health = await fetch(
+    `http://127.0.0.1:${runtime.port}/_managed/health`,
+    {
+      headers: { authorization: `Bearer ${runtime.token}` },
+      signal: AbortSignal.timeout(3000),
+    },
+  );
+  if (health.status !== 204)
+    throw new Error("Managed gateway ownership could not be verified");
   const config = await loadConfig(join(dir, "gateway.yaml"));
-  await probe(runtime.port, config.policy.allow, undefined, runtime.providerToken);
+  await probe(
+    runtime.port,
+    config.policy.allow,
+    undefined,
+    runtime.providerToken,
+  );
 }
 async function checkManaged(dir: string) {
   await verifyActiveMigration(dir);
-  const record = JSON.parse(await readFile(join(dir, "preparation.json"), "utf8")) as { scopes: { dir: string }[] };
+  const record = JSON.parse(
+    await readFile(join(dir, "preparation.json"), "utf8"),
+  ) as { scopes: { dir: string }[] };
   for (const scope of record.scopes) await checkScope(scope.dir);
 }
 export async function doctor(dir: string) {
   await withMigrationLock(dir, () => checkManaged(dir));
-  const record = JSON.parse(await readFile(join(dir, "preparation.json"), "utf8")) as { scopes: { dir: string }[] };
+  const record = JSON.parse(
+    await readFile(join(dir, "preparation.json"), "utf8"),
+  ) as { scopes: { dir: string }[] };
   for (const scope of record.scopes) {
     const config = await loadConfig(join(scope.dir, "gateway.yaml"));
     for (const [name, spec] of Object.entries(config.servers)) {
@@ -450,19 +1192,36 @@ export async function doctor(dir: string) {
       try {
         const directory = oauthDefaultDirectory();
         await lstat(directory);
-        const store = await OAuthStore.open(directory, spec.url, spec.oauth.scope, spec.oauth.profile, spec.oauth.trustedOrigins);
-        const provider = await StoredOAuthProvider.create(store, { redirectUrl: "http://127.0.0.1/callback", onAuthorization: () => { throw new Error("Interactive authorization forbidden"); } });
+        const store = await OAuthStore.open(
+          directory,
+          spec.url,
+          spec.oauth.scope,
+          spec.oauth.profile,
+          spec.oauth.trustedOrigins,
+        );
+        const provider = await StoredOAuthProvider.create(store, {
+          redirectUrl: "http://127.0.0.1/callback",
+          onAuthorization: () => {
+            throw new Error("Interactive authorization forbidden");
+          },
+        });
         present = !!(await provider.tokens());
-      } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      }
       console.log(`OAuth ${name}: ${present ? "present" : "reauth_required"}`);
     }
   }
-  console.log("Managed gateway is ready; reconnect clients after any configuration change.");
+  console.log(
+    "Managed gateway is ready; reconnect clients after any configuration change.",
+  );
 }
 export async function rollback(dir: string, beforeOwnershipLock?: () => void) {
   await withMigrationLock(dir, async () => {
     await rollbackMigration(dir);
     await stopScopes(dir, stop, beforeOwnershipLock);
   });
-  console.log("Original provider configurations restored. Reconnect MCP clients.");
+  console.log(
+    "Original provider configurations restored. Reconnect MCP clients.",
+  );
 }

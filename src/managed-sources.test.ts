@@ -1,11 +1,75 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { tmpdir } from "node:os";
 import { discoverSources } from "./managed-sources.js";
+import { parseSetupArguments, setup } from "./managed-setup.js";
+
+test("explicit selection replaces discovery, resolves aliases, and dry-run does not mutate files", async () => {
+  const home = await mkdtemp(join(tmpdir(), "selected sources-"));
+  try {
+    await mkdir(join(home, ".omp/agent"), { recursive: true });
+    await mkdir(join(home, ".codex"));
+    const source = join(home, ".omp/agent/mcp.json");
+    const original = JSON.stringify({ mcpServers: { alpha: { command: "node" } } });
+    await writeFile(source, original);
+    await writeFile(join(home, ".claude.json"), "invalid SECRET_CONTENT");
+    await writeFile(join(home, ".codex/config.toml"), '[mcp_servers.x]\ncommand = "node"\nunsupported_policy = true\n');
+    await writeFile(join(home, ".mcp.json"), "invalid PROJECT_SECRET");
+    const alias = join(home, "alias");
+    await symlink(source, alias);
+    const result = await discoverSources(home, [home], false, [relative(process.cwd(), source), alias]);
+    assert.deepEqual(Object.keys(result.servers), ["alpha"]);
+    assert.equal(result.sources.length, 1);
+    const options = parseSetupArguments(["--dry-run", "--project", home, "--source", source, "--source", alias], home);
+    options.dir = join(home, "managed");
+    await setup(options);
+    assert.equal(await readFile(source, "utf8"), original);
+    await assert.rejects(readFile(join(home, "managed/manifest.json")));
+    await assert.rejects(discoverSources(home), /Invalid source syntax/);
+    await assert.rejects(discoverSources(home, [], false, [join(home, "missing")]), /missing or unreadable/);
+    const unsupported = join(home, "other.json");
+    await writeFile(unsupported, "{}");
+    await assert.rejects(discoverSources(home, [], false, [unsupported]), /Unsupported selected source/);
+  } finally { await rm(home, { recursive: true, force: true }); }
+});
+
+test("CLI source errors suppress malicious input and help documents selection", async () => {
+  const home = await mkdtemp(join(tmpdir(), "selector-cli-"));
+  try {
+    const source = join(home, "mcp.json");
+    await writeFile(source, '{"mcpServers":{"SECRET_PARSE_TOKEN');
+    const cli = new URL("./cli.js", import.meta.url);
+    const run = spawnSync(process.execPath, [cli.pathname, "setup", "--dry-run", "--source", source], { encoding: "utf8", env: { ...process.env, HOME: home, XDG_CONFIG_HOME: join(home, "config") } });
+    assert.notEqual(run.status, 0);
+    assert.match(run.stderr, /Invalid source syntax/);
+    assert.doesNotMatch(run.stderr + run.stdout, /SECRET_PARSE_TOKEN/);
+    await writeFile(source, JSON.stringify({ mcpServers: { "evil\nname": { command: "node", forbidden: "SECRET_VALUE" } } }));
+    const invalid = spawnSync(process.execPath, [cli.pathname, "setup", "--dry-run", "--source", source], { encoding: "utf8", env: { ...process.env, HOME: home, XDG_CONFIG_HOME: join(home, "config") } });
+    assert.match(invalid.stderr, /unsupported fields/);
+    assert.match(invalid.stderr, /"field":"forbidden"/);
+    assert.match(invalid.stderr, /"server":"evil\\nname"/);
+    assert.doesNotMatch(invalid.stderr, /SECRET_VALUE/);
+    await writeFile(source, JSON.stringify({ mcpServers: { api: { command: "node" } } }));
+    const noApproval = spawnSync(process.execPath, [cli.pathname, "setup", "--source", source], { encoding: "utf8", env: { ...process.env, HOME: home, XDG_CONFIG_HOME: join(home, "config") } });
+    assert.match(noApproval.stderr, /--allow-read SERVER:TOOL/);
+    const mapping = join(home, "auth.yaml");
+    await writeFile(source, JSON.stringify({ mcpServers: { api: { type: "http", url: "https://example.test/mcp" } } }));
+    await writeFile(mapping, `version: 1\nupstreams:\n  - source: ${await realpath(source)}\n    scope: [mcpServers]\n    server: api\n    resource: https://example.test/mcp\n    profile: alice\n`);
+    const noLogin = spawnSync(process.execPath, [cli.pathname, "setup", "--source", source, "--auth-config", mapping], { encoding: "utf8", env: { ...process.env, HOME: home, XDG_CONFIG_HOME: join(home, "config") } });
+    assert.match(noLogin.stderr, /OAuth login required; run with argument array:/);
+    const argv = JSON.parse(noLogin.stderr.split("argument array: ")[1]);
+    assert.deepEqual(argv.slice(0, 3), ["kz-codemode", "auth", "login"]);
+    assert.ok(argv.includes(await realpath(source)));
+    const help = spawnSync(process.execPath, [cli.pathname, "--help"], { encoding: "utf8" });
+    assert.equal(help.status, 0);
+    assert.match(help.stdout, /--source PATH/);
+    assert.match(help.stdout, /--auth-config PATH/);
+  } finally { await rm(home, { recursive: true, force: true }); }
+});
 
 test("discovery preserves credentials and project scopes without writing source files", async () => {
   const home = await mkdtemp(join(tmpdir(), "managed-sources-"));

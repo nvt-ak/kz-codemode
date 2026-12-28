@@ -27,7 +27,12 @@ kz-codemode rollback
 ```
 
 The current directory is discovered automatically. Repeat `--project` for additional
-projects, `--allow-read` for each approved tool, and `--read-probe` for each scope.
+projects. Alternatively, repeat `--source PATH` to select only named provider files
+(`mcp.json`, `.claude.json`, `.mcp.json`, or `config.toml`); selection replaces
+automatic discovery, and `--project` does not add files to it. Paths are resolved
+through symlinks and duplicate files are processed once. Missing or unsupported
+selected files fail setup. Repeat `--allow-read` for each approved tool, and
+`--read-probe` for each scope.
 Each scope needs an approved read-only probe with safe arguments; the probe invokes
 the upstream. The acknowledgment confirms that providers and editors are closed;
 it cannot enforce that condition. Without explicit approvals, an interactive terminal can
@@ -71,7 +76,8 @@ upstreams:
 
 Authenticate before setup; use the same source, scope and server selector for
 `status` and `logout`. For project sources, repeat `--project /path/to/project`
-with both auth and setup commands. The selector scope is a JSON array.
+with both auth and setup commands. The selector scope is a JSON array. Auth
+commands discover only their selected `--source` file.
 
 ```sh
 kz-codemode auth login --auth-config ./auth.yaml --source /absolute/real/path/to/mcp.json --scope '["mcpServers"]' --server example
