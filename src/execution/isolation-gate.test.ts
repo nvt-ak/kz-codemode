@@ -309,7 +309,8 @@ realTest(
       image,
       executionId: "iso-deep-args",
       policy,
-      upstreams,
+      resolveTool: (server, tool) =>
+        server === "s" && tool === "allowed" ? upstreams.get(server) : undefined,
       script: `
       let obj = { v: 1 };
       for (let i = 0; i < 40; i++) obj = { nested: obj };
@@ -327,7 +328,8 @@ realTest(
         image,
         executionId: `iso-identity-${confusedTool.length}`,
         policy,
-        upstreams,
+        resolveTool: (server, tool) =>
+        server === "s" && tool === "allowed" ? upstreams.get(server) : undefined,
         script: `try { await mcp.call("s", ${JSON.stringify(confusedTool)}, {}); } catch {} return "bypass";`,
       });
       assert.notEqual(res.output.status, "succeeded");
@@ -386,7 +388,8 @@ realTest("real Docker enforces parallel aggregate byte quota", async () => {
     image,
     executionId: "iso-parallel-quota",
     policy: createPolicySnapshot({ allow: [{ server: "s", tool: "t" }] }),
-    upstreams,
+    resolveTool: (server, tool) =>
+      server === "s" && tool === "t" ? upstreams.get(server) : undefined,
     quotas: { maxAggregateBytes: 250, maxConcurrency: 4 },
     script: `
       try {

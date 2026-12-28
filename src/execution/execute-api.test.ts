@@ -6,6 +6,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { once } from "node:events";
+import { randomUUID } from "node:crypto";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { Server } from "@modelcontextprotocol/server";
 import { NodeStreamableHTTPServerTransport } from "@modelcontextprotocol/node";
@@ -86,7 +87,7 @@ test("handleExecuteToolCall fails closed when gate is unapproved or policy is de
       degraded: false,
       snapshot: createPolicySnapshot({ allow: [] }),
     }),
-    upstreams: new Map(),
+    resolveTool: () => undefined,
     runtime,
     gate: { approved: false, reason: "Unsupported host profile" },
   });
@@ -100,7 +101,7 @@ test("handleExecuteToolCall fails closed when gate is unapproved or policy is de
       degraded: true,
       snapshot: createPolicySnapshot({ allow: [] }),
     }),
-    upstreams: new Map(),
+    resolveTool: () => undefined,
     runtime,
     gate: { approved: true, image: "sandbox-test" },
   });
@@ -123,7 +124,7 @@ test("handleExecuteToolCall preflight reports multiple literal denied tools with
       `,
     },
     policy: () => ({ degraded: false, snapshot }),
-    upstreams: new Map(),
+    resolveTool: () => undefined,
     runtime,
     gate: { approved: true, image: "sandbox-test" },
   });
@@ -151,7 +152,7 @@ test("handleExecuteToolCall preflight reports literal toolRef-object denied tool
       code: `return mcp.text(await mcp.call({ server: "alpha", tool: "denied_one" }, {}));`,
     },
     policy: () => ({ degraded: false, snapshot }),
-    upstreams: new Map(),
+    resolveTool: () => undefined,
     runtime,
     gate: { approved: true, image: "sandbox-test" },
   });
@@ -211,6 +212,87 @@ async function startMockMcpServer(
       ),
   };
 }
+
+test("same session dynamic execution rejects removed tools after list_changed refresh without upstream calls", async () => {
+  let tools = ["removed", "kept"];
+  const dispatched: string[] = [];
+  const upstream = new Server({ name: "catalog", version: "1" }, {
+    capabilities: { tools: { listChanged: true } },
+  });
+  upstream.setRequestHandler("tools/list", async () => ({
+    tools: tools.map((name) => ({ name, inputSchema: { type: "object" as const } })),
+  }));
+  upstream.setRequestHandler("tools/call", async (request) => {
+    dispatched.push(request.params.name);
+    return { content: [{ type: "text", text: "ok" }] };
+  });
+  const transport = new NodeStreamableHTTPServerTransport({ sessionIdGenerator: randomUUID });
+  await upstream.connect(transport);
+  const http = createServer((req, res) => { void transport.handleRequest(req, res); });
+  await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve));
+  const address = http.address();
+  assert(address && typeof address !== "string");
+  let hostExecutions = 0;
+  const gateway = await startGateway({
+    servers: { s: { transport: "http", url: `http://127.0.0.1:${address.port}/mcp` } },
+    policy: { allow: [{ server: "s", tool: "removed" }, { server: "s", tool: "kept" }] },
+  }, 0, {
+    sandbox: {
+      image: "fixture",
+      verifyGate: async () => ({
+        approved: true, profileId: "fixture", imageId: "fixture",
+        platform: "test", serverVersion: "test",
+      }),
+      discoverOrphans: async () => [],
+    },
+    executionDependencies: {
+      runInContainer: async (options) => {
+        hostExecutions++;
+        const ref = options.arguments as { server: string; tool: string };
+        await options.onCall({ executionId: options.executionId, server: ref.server, tool: ref.tool });
+        return { status: "succeeded", result: "ok", truncations: [], totalBytes: 0 };
+      },
+    },
+  });
+  const client = new Client({ name: "catalog-client", version: "1" });
+  try {
+    const gatewayAddress = gateway.http.address();
+    assert(gatewayAddress && typeof gatewayAddress !== "string");
+    await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${gatewayAddress.port}/mcp`)));
+    const execute = async (tool: string) => {
+      const result = await client.callTool({ name: "execute", arguments: {
+        code: "return await mcp.call(args.server, args.tool, {});",
+        arguments: { server: "s", tool },
+      } });
+      return JSON.parse((result.content as Array<{ text: string }>)[0].text) as {
+        status: string; error?: { message: string }; trace: { records: Array<{ tool: string; status: string }> };
+      };
+    };
+    assert.equal((await execute("removed")).status, "succeeded");
+    assert.deepEqual(dispatched, ["removed"]);
+    dispatched.length = 0;
+    // Downstream notification is emitted only after the new catalog is published.
+    let refreshed!: () => void;
+    const refresh = new Promise<void>((resolve) => { refreshed = resolve; });
+    client.setNotificationHandler("notifications/tools/list_changed", () => { refreshed(); });
+    tools = ["kept"];
+    await upstream.sendToolListChanged();
+    await refresh;
+    const result = await execute("removed");
+    assert.equal(hostExecutions, 2, "dynamic identity must reach the broker, not preflight rejection");
+    assert.equal(result.status, "failed");
+    assert.match(result.error!.message, /Upstream tool not found: s:removed/);
+    assert.deepEqual(result.trace.records.map((r) => [r.tool, r.status]), [["removed", "error"]]);
+    assert.deepEqual(dispatched, []);
+    assert.equal((await execute("kept")).status, "succeeded");
+    assert.deepEqual(dispatched, ["kept"]);
+  } finally {
+    await client.close();
+    await gateway.close();
+    await upstream.close();
+    await new Promise<void>((resolve) => http.close(() => resolve()));
+  }
+});
 
 test("gateway omits execute when sandbox gate is unapproved and fails closed on direct call", async () => {
   const upstream = await startMockMcpServer(21411, [

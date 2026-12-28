@@ -13,7 +13,7 @@ export type CodeExecutionOptions = Readonly<{
   script: string;
   arguments?: Record<string, unknown>;
   policy: PolicySnapshot | (() => PolicySnapshot);
-  upstreams: Map<string, UpstreamEntry>;
+  resolveTool: (server: string, tool: string) => UpstreamEntry | undefined;
   quotas?: Quotas;
   timeoutMs?: number;
   memoryLimitBytes?: number;
@@ -49,7 +49,7 @@ export async function executeCodeWithDependencies(
   const broker = new CapabilityBroker({
     executionId: options.executionId,
     policy: options.policy,
-    upstreams: options.upstreams,
+    resolveTool: options.resolveTool,
     quotas,
     traceBuilder,
     stateManager,
