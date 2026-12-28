@@ -69,6 +69,7 @@ const scopeRecord = z.object({
   version: z.literal(2),
   scopes: z.array(z.object({ dir: z.string(), port: z.number().int().min(1).max(65535), label: z.string().optional() })),
 });
+export type ManagedScope = { id: string; dir: string; port: number; label: string };
 export async function registeredScopes(root: string) {
   const { scopes } = scopeRecord.parse(JSON.parse(await readFile(join(root, "preparation.json"), "utf8")));
   return scopes.map(({ dir, port, label }, index) => {

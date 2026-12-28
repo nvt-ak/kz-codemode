@@ -283,8 +283,10 @@ export async function startGateway(
         res.writeHead(403).end();
         return;
       }
-      if (url.pathname === "/_managed/health" && !degraded)
+      if (url.pathname === "/_managed/health" && !degraded) {
         res.setHeader("X-KZ-Policy-Version", snapshot.version);
+        res.setHeader("X-KZ-Config-Version", createHash("sha256").update(JSON.stringify(config.servers)).digest("hex"));
+      }
       res.writeHead(204).end();
       if (url.pathname === "/_managed/shutdown") options.managedControl.shutdown();
       return;

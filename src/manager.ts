@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import { authorized, managedPolicyPath, PolicyFailure, policyRuntime, policyViewSchema, readPolicyRequest, registeredScopes, sendJson, type PolicyRequest } from "./managed-policy.js";
 import { managerHtml, managerScript, managerStyles } from "./manager-page.js";
 import { openAuthorization } from "./oauth-login.js";
+import { connectionChanges, connectionInventory, readConnectionRequest, type ConnectionLifecycle } from "./manager-connections.js";
 
 async function gatewayPolicy(dir: string, port: number, policy?: PolicyRequest) {
   const runtime = await policyRuntime(dir, port);
@@ -40,8 +41,9 @@ async function gatewayPolicy(dir: string, port: number, policy?: PolicyRequest) 
   return view;
 }
 
-export async function startManager(root: string) {
+export async function startManager(root: string, lifecycle?: ConnectionLifecycle) {
   root = resolve(root);
+  const changeConnection = connectionChanges(root, lifecycle);
   const token = randomBytes(32).toString("hex");
   let origin: string;
   const server = createServer({ requestTimeout: 10_000, headersTimeout: 5000, maxHeaderSize: 8192 }, async (req, res) => {
@@ -63,12 +65,13 @@ export async function startManager(root: string) {
       res.end(content);
       return;
     }
+    const connection = /^\/api\/connections\/(0|[1-9]\d*)(?:\/(preview|confirm))?$/.exec(path);
     const selected = /^\/api\/scopes\/(0|[1-9]\d*)$/.exec(path);
-    if (path !== "/api/scopes" && !selected) {
+    if (path !== "/api/scopes" && path !== "/api/inventory" && !selected && !connection) {
       sendJson(res, 404, { code: "not_found" });
       return;
     }
-    const mutation = req.method === "PUT" && !!selected;
+    const mutation = (req.method === "PUT" && !!selected) || (req.method === "POST" && !!connection?.[2]);
     if (!authorized(req, token) || (mutation && req.headers.origin !== origin)) {
       sendJson(res, 403, { code: "forbidden" });
       return;
@@ -78,8 +81,27 @@ export async function startManager(root: string) {
       return;
     }
     try {
-      const policy = mutation ? await readPolicyRequest(req) : undefined;
       const scopes = await registeredScopes(root);
+      if (path === "/api/inventory") {
+        const inventory = await Promise.all(scopes.map(async scope => {
+          try {
+            const saved = await connectionInventory(scope);
+            let health = "offline";
+            try { await gatewayPolicy(scope.dir, scope.port); health = "verified"; } catch { /* Keep configured offline connections visible. */ }
+            return { id: scope.id, label: scope.label, health, ...saved };
+          } catch { return { id: scope.id, label: scope.label, health: "unavailable", servers: [], error: "configuration_unavailable" }; }
+        }));
+        sendJson(res, 200, inventory); return;
+      }
+      if (connection) {
+        const scope = scopes[Number(connection[1])];
+        if (!scope) throw new PolicyFailure(404, "not_found");
+        if (req.method === "GET" && !connection[2]) sendJson(res, 200, await connectionInventory(scope));
+        else if (mutation) sendJson(res, 200, await changeConnection(scope, await readConnectionRequest(req), connection[2] === "confirm"));
+        else throw new PolicyFailure(405, "invalid_request");
+        return;
+      }
+      const policy = mutation ? await readPolicyRequest(req) : undefined;
       if (!selected) {
         sendJson(res, 200, scopes.map(({ id, label }) => ({ id, label })));
         return;
