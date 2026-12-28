@@ -17,6 +17,7 @@ import { withManagedLock } from "./managed-lock.js";
 import { type PolicyRuntime } from "./managed-policy.js";
 import { applyMigration, rollbackMigration } from "./managed-transaction.js";
 import { startManager } from "./manager.js";
+import { connectionLifecycle } from "./manager-connections.js";
 
 async function listen(server: Listener) {
   const ready = once(server, "listening");
@@ -110,6 +111,18 @@ async function setupFixture(t: TestContext, legacy = false) {
   };
   return { root, provider, scopes, gateways, allow, extra, manager, api, boot, calls: () => calls };
 }
+
+test("connection activation verifies live configuration identity, not just listener health", async (t) => {
+  const f = await setupFixture(t);
+  await connectionLifecycle.verify(f.scopes[0].dir);
+  const path = join(f.scopes[0].dir, "gateway.yaml");
+  const text = await readFile(path, "utf8");
+  const changed = await loadConfig(path);
+  changed.servers.fixture.idleTimeoutMs = 1234;
+  await writeFile(path, stringify(changed));
+  await assert.rejects(connectionLifecycle.verify(f.scopes[0].dir), /configuration not applied/);
+  await writeFile(path, text);
+});
 
 test("browser API verifies exact per-scope policy; pause blocks native and execute until restored after restart", async (t) => {
   const f = await setupFixture(t);

@@ -1,172 +1,50 @@
 export const managerHtml = `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MCP Manager</title><link rel="stylesheet" href="/manager.css"><script defer src="/manager.js"></script></head>
-<body><main><h1>MCP Manager</h1><p>Manage exact tool permissions for an existing scope.</p>
-<div class="controls"><label for="scope">Scope</label><select id="scope" disabled><option>Loading scopes…</option></select><button id="reload" type="button">Reload</button></div>
-<p id="status" role="status" aria-live="polite"></p>
-<section aria-label="Server and tool permissions" id="catalog"></section>
-<section id="pending" hidden aria-labelledby="pending-title"><h2 id="pending-title">Pending changes</h2><ul id="changes"></ul>
-<button id="apply" type="button" disabled>Save / Apply</button> <button id="discard" type="button">Discard changes</button></section>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>MCP Manager</title><link rel="stylesheet" href="/manager.css"><script defer src="/manager.js"></script></head>
+<body><header><a href="/">kz-codemode</a><span>Local administration</span></header><main>
+<div class="title"><div><h1>Connection registry</h1><p>Configured MCPs, their running state, and exact tool permissions.</p></div><button id="reload">Reload inventory</button></div>
+<p id="status" role="status" aria-live="polite">Loading configured connections…</p>
+<div class="workspace"><section aria-labelledby="inventory-title"><div class="section-head"><h2 id="inventory-title">Connections</h2><button id="add">Add MCP</button></div><label class="search">Find a connection<input id="search" type="search" placeholder="Name or scope"></label><div id="inventory"></div></section>
+<section class="detail" aria-labelledby="detail-title"><h2 id="detail-title">Select a connection</h2><p id="detail-meta">Choose a row to inspect permissions or maintain its configuration.</p><div id="actions" hidden><button id="edit">Edit connection</button><button id="delete" class="danger">Delete</button></div><section id="catalog" aria-label="Tool permissions"></section><section id="pending" hidden><h3>Permission preview</h3><ul id="changes"></ul><button id="apply">Confirm permissions</button><button id="discard">Discard</button></section></section></div>
+<section id="editor" hidden aria-labelledby="editor-title"><h2 id="editor-title">Add connection</h2><p>Only the selected scope restarts. New connections receive no tool grants. Saved credentials and OAuth are preserved unless explicitly replaced.</p><form id="connection-form"><div class="form-grid"><label>Scope<select id="scope" required></select></label><label>Name<input id="name" required maxlength="160" autocomplete="off"></label><label>Transport<select id="transport"><option value="http">HTTP</option><option value="stdio">stdio</option></select></label><label id="url-label">HTTP URL<input id="url" type="url" placeholder="https://mcp.example.com/mcp" autocomplete="off"></label><label id="command-label">Command<input id="command" autocomplete="off"></label><label id="args-label">Arguments (JSON array)<textarea id="args" rows="2" placeholder='["--option"]'></textarea></label><label>HTTP headers (JSON object)<textarea id="headers" rows="2" placeholder="Leave blank to preserve saved values" autocomplete="off"></textarea></label><label>Process environment (JSON object)<textarea id="env" rows="2" placeholder="Leave blank to preserve saved values" autocomplete="off"></textarea></label></div><p id="edit-help">Saved values are never sent to this browser. Blank fields preserve existing values when editing. Use an empty JSON object to clear headers or environment.</p><button type="submit">Preview change</button><button type="button" id="cancel-edit">Cancel</button></form></section>
+<section id="confirmation" hidden aria-labelledby="confirm-title"><h2 id="confirm-title">Review connection change</h2><p id="confirm-summary"></p><p id="confirm-fields"></p><p>Only this scope will restart. Failed activation restores its previous configuration and runtime. Other scopes are not changed.</p><button id="confirm-change">Confirm and restart scope</button><button id="cancel-change">Cancel preview</button></section>
 </main></body></html>`;
 
-export const managerStyles = `:root { color-scheme: light dark; font: 100%/1.5 system-ui, sans-serif; }
-body { margin: 0; }
-main { max-width: 60rem; margin: auto; padding: 1.5rem; }
-h1 { margin: 0; } h2 { margin: 0 0 .5rem; font-size: 1.12rem; }
-.controls { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
-select, button, input { font: inherit; } select { min-width: 10rem; max-width: 100%; }
-button, select { min-height: 2rem; } #status { min-height: 1.5em; }
-fieldset { min-width: 0; margin: 0 0 1rem; padding: .6rem 1rem 1rem; border: 1px solid GrayText; }
-legend { font-weight: 650; overflow-wrap: anywhere; }
-fieldset label { display: flex; align-items: baseline; gap: .5rem; min-height: 1.9rem; overflow-wrap: anywhere; }
-fieldset p { margin: .3rem 0; } .tools { margin: .5rem 0 0; padding: 0; list-style: none; }
-#pending { border-top: 1px solid GrayText; padding-top: 1rem; }
-#changes { overflow-wrap: anywhere; }
-`;
+export const managerStyles = `:root{color-scheme:light;--ink:#1c304b;--muted:#52647b;--line:#cbd5e1;--blue:#244f83;--soft:#eaf0f8;font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--ink);background:#f3f6fa;accent-color:var(--blue);caret-color:var(--blue);scrollbar-color:#8497b0 #edf1f6}*{box-sizing:border-box}body{margin:0}::selection{background:#cbdcf2;color:#152c48}header{background:#233c5c;color:#e8eff8;display:flex;justify-content:space-between;align-items:center;padding:16px 32px}header a{font-weight:700;color:inherit;text-decoration:none}header span{font-size:13px}main{max-width:1440px;margin:auto;padding:32px}h1{font-size:30px;line-height:1.2;letter-spacing:-.025em;margin:0 0 10px}h2{font-size:19px;margin:0 0 12px}h3{font-size:16px;margin:20px 0 8px}p{max-width:72ch;margin:0 0 16px;color:var(--muted)}.title,.section-head{display:flex;align-items:center;justify-content:space-between;gap:16px}.title{margin-bottom:20px}.title p{margin:0}button,input,select,textarea{font:inherit}button{background:white;color:var(--ink);border:1px solid #a4b3c6;padding:8px 13px;border-radius:5px;cursor:pointer;min-height:40px}button:hover{background:var(--soft);border-color:var(--blue)}button:disabled{opacity:.5;cursor:not-allowed}button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #5687be;outline-offset:3px}input,select,textarea{border:1px solid #9cacc0;border-radius:4px;padding:9px;background:white;color:var(--ink);width:100%;min-width:0}input::placeholder,textarea::placeholder{color:#5d6d80}textarea{font-family:ui-monospace,monospace;font-size:13px}.workspace{display:grid;grid-template-columns:minmax(350px,1fr) minmax(340px,.85fr);border:1px solid var(--line);background:white;min-height:450px}.workspace>section{padding:22px;min-width:0}.detail{border-left:1px solid var(--line);background:#fbfcfe}.section-head h2{margin:0}.search{display:block;font-size:13px;color:var(--muted);margin:20px 0 12px}.search input{display:block;margin-top:5px}.row{display:block;width:100%;border:0;border-top:1px solid var(--line);border-radius:0;text-align:left;padding:15px 10px;background:white}.row[aria-pressed=true]{background:#e7eef8;outline-offset:-3px}.row-top{display:flex;justify-content:space-between;gap:12px;align-items:baseline}.row strong{font-size:16px;overflow-wrap:anywhere}.row small{display:block;color:var(--muted);margin:4px 0;overflow-wrap:anywhere}.states{display:flex;gap:8px;flex-wrap:wrap;font-size:12px;margin-top:8px}.badge{padding:2px 7px;border:1px solid #bdcadb;border-radius:4px;background:#f1f5fa;color:#344c69}.good{background:#e9f3ed;color:#285a3b;border-color:#a3c9af}.warning{background:#fff3db;color:#785118;border-color:#d9bf8b}.danger{color:#983b34}.detail #actions{display:flex;gap:8px;margin:20px 0}.detail #actions[hidden]{display:none}fieldset{border:0;padding:0;margin:20px 0}legend{font-weight:600}ul{padding-left:22px}#catalog ul{list-style:none;padding:0}#catalog li{padding:8px 0;border-bottom:1px solid #e1e7ef;overflow-wrap:anywhere}#catalog label{display:flex;gap:10px;align-items:flex-start}input[type=checkbox]{width:18px;height:18px;flex:none;margin-top:3px}#pending,#editor,#confirmation{padding:24px;background:white;border:1px solid var(--line);margin-top:24px}#pending button,#confirmation button,#editor button{margin:8px 8px 0 0}#apply,#confirm-change,button[type=submit]{background:var(--blue);color:white;border-color:var(--blue)}#status{min-height:24px;overflow-wrap:anywhere}#status.error{color:#963b32}.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin:20px 0}.form-grid label{display:block;font-weight:600}.form-grid input,.form-grid select,.form-grid textarea{display:block;margin-top:6px;font-weight:400}[hidden]{display:none!important}#detail-meta{overflow-wrap:anywhere}.empty{padding:30px 4px}.row,.detail{transition:background-color .15s ease-out}@media(prefers-reduced-motion:reduce){*{transition:none!important}}@media(max-width:760px){header{padding:14px 18px}main{padding:24px 16px}.title{align-items:flex-start;flex-direction:column}.workspace{grid-template-columns:1fr}.detail{border-left:0;border-top:1px solid var(--line)}.workspace>section{padding:18px}.form-grid{grid-template-columns:1fr}h1{font-size:26px}.row-top{flex-wrap:wrap}#editor,#confirmation{padding:18px}header span{font-size:12px}}`;
 
-export const managerScript = String.raw`
-'use strict';
-const token = location.hash.slice(1);
-history.replaceState(null, '', '/');
-const scope = document.getElementById('scope');
-const reload = document.getElementById('reload');
-const catalog = document.getElementById('catalog');
-const status = document.getElementById('status');
-const pending = document.getElementById('pending');
-const changes = document.getElementById('changes');
-const apply = document.getElementById('apply');
-const discard = document.getElementById('discard');
-let baseline, selected, paused, scopeId, busy = false, blocked = false, scopesLoaded = false;
-const errors = {
-  forbidden: 'Session unavailable. Open a new manager from the CLI.',
-  update_needed: 'This gateway needs an update. Run kz-codemode update separately, then reload here.',
-  offline: 'Gateway or managed scope is offline.',
-  migration_changed: 'Migration is inactive or provider files changed. Run kz-codemode doctor.',
-  runtime_changed: 'Gateway changed or is restarting.',
-  disk_changed: 'Stored policy or gateway configuration changed outside this session.',
-  stale_policy: 'A different session saved a newer policy.',
-  catalog_changed: 'The tool catalog changed. Reload and review your selections.',
-  managed_busy: 'Another managed operation is in progress.',
-  verification_failed: 'Could not verify the live and saved policy.',
-};
-async function api(path, policy) {
-  const res = await fetch('/api/scopes' + path, {
-    method: policy ? 'PUT' : 'GET',
-    headers: { Authorization: 'Bearer ' + token, ...(policy && { 'Content-Type': 'application/json' }) },
-    body: policy ? JSON.stringify(policy) : undefined,
-  });
-  const value = await res.json();
-  if (!res.ok) throw new Error(errors[value.code] || 'Request failed.');
-  return value;
-}
-const keyOf = (server, tool) => JSON.stringify([server, tool]);
-function resetDraft() {
-  selected = new Set(baseline.allow.map(({server, tool}) => keyOf(server, tool)));
-  paused = new Set(baseline.paused);
-}
-function preview() {
-  const result = [];
-  if (!baseline) return result;
-  const original = new Set(baseline.allow.map(({server, tool}) => keyOf(server, tool)));
-  for (const key of new Set([...original, ...selected])) {
-    if (original.has(key) === selected.has(key)) continue;
-    const [server, tool] = JSON.parse(key);
-    result.push((selected.has(key) ? 'Allow ' : 'Revoke ') + server + ' / ' + tool);
-  }
-  for (const name of new Set([...baseline.paused, ...paused])) {
-    if (baseline.paused.includes(name) === paused.has(name)) continue;
-    result.push((paused.has(name) ? 'Pause ' : 'Resume ') + name);
-  }
-  return result;
-}
-function syncControls() {
-  const delta = preview();
-  changes.replaceChildren(...delta.map((text) => {
-    const li = document.createElement('li');
-    li.textContent = text;
-    return li;
-  }));
-  pending.hidden = !delta.length;
-  apply.disabled = busy || blocked || !delta.length;
-  discard.disabled = busy;
-  reload.disabled = busy;
-  scope.disabled = busy || !scopesLoaded || !scope.options.length;
-  for (const field of catalog.querySelectorAll('fieldset')) field.disabled = busy || blocked;
-}
-function checkbox(parent, text, value, disabled, change) {
-  const label = document.createElement('label');
-  const input = document.createElement('input');
-  input.type = 'checkbox'; input.checked = value; input.disabled = disabled;
-  label.append(input, document.createTextNode(text));
-  parent.append(label);
-  input.addEventListener('change', () => { change(input.checked); syncControls(); });
-}
-function renderCatalog() {
-  catalog.replaceChildren();
-  if (!baseline) return;
-  const groups = new Map(baseline.servers.map((server) => [server.name, { available: true, tools: [...server.tools] }]));
-  for (const name of baseline.paused) if (!groups.has(name)) groups.set(name, { available: false, tools: [] });
-  for (const {server, tool} of baseline.allow) {
-    if (!groups.has(server)) groups.set(server, { available: false, tools: [] });
-    const { tools } = groups.get(server);
-    if (!tools.some(({name}) => name === tool)) tools.push({name: tool, unavailable: true});
-  }
-  for (const [name, { available, tools }] of groups) {
-    const field = document.createElement('fieldset');
-    const legend = document.createElement('legend');
-    legend.textContent = name;
-    field.append(legend);
-    checkbox(field, 'Pause server (keep selections)', paused.has(name), (!available && !paused.has(name)) || name.includes('*'), (checked) => {
-      if (checked) paused.add(name); else paused.delete(name);
-    });
-    const list = document.createElement('ul'); list.className = 'tools';
-    for (const tool of tools) {
-      const li = document.createElement('li');
-      const key = keyOf(name, tool.name);
-      checkbox(li, tool.name + (tool.unavailable ? ' (not in live catalog)' : tool.grantable ? '' : ' (cannot grant)'), selected.has(key), !tool.unavailable && !tool.grantable, (checked) => {
-        if (checked) selected.add(key); else selected.delete(key);
-      });
-      list.append(li);
-    }
-    if (tools.length) field.append(list);
-    else { const p = document.createElement('p'); p.textContent = 'No tools in the live catalog.'; field.append(p); }
-    catalog.append(field);
-  }
-}
-async function load() {
-  busy = true; blocked = false; baseline = undefined; renderCatalog(); syncControls();
-  status.textContent = 'Loading saved permissions…';
-  try {
-    const scopes = await api('');
-    scopesLoaded = true;
-    scope.replaceChildren(...scopes.map((entry) => new Option(entry.label, entry.id)));
-    if (scopes.some(({id}) => id === scopeId)) scope.value = scopeId;
-    scopeId = scope.value;
-    if (!scopeId) { status.textContent = 'No managed scopes found.'; return; }
-    baseline = await api('/' + scopeId);
-    resetDraft(); renderCatalog(); status.textContent = 'Saved policy verified by the live gateway.';
-  } catch (err) { status.textContent = err.message; }
-  finally { busy = false; syncControls(); }
-}
-scope.addEventListener('change', () => {
-  if (preview().length && !confirm('Discard unsaved changes and switch scopes?')) { scope.value = scopeId; return; }
-  scopeId = scope.value; void load();
-});
-reload.addEventListener('click', () => { if (!preview().length || confirm('Discard the draft and reload saved policy?')) void load(); });
-discard.addEventListener('click', () => { resetDraft(); renderCatalog(); syncControls(); reload.focus(); });
-apply.addEventListener('click', async () => {
-  if (busy || blocked || !preview().length) return;
-  const allow = [...selected].map((key) => { const [server, tool] = JSON.parse(key); return {server, tool}; });
-  busy = true; syncControls(); status.textContent = 'Saving and verifying policy…';
-  try {
-    baseline = await api('/' + scopeId, {version: baseline.version, allow, paused: [...paused]});
-    resetDraft(); renderCatalog(); status.textContent = 'Applied. The live gateway confirmed the saved policy.';
-    reload.focus();
-  } catch (err) {
-    blocked = true;
-    status.textContent = err.message + ' Apply not confirmed; reload before retrying.';
-  } finally { busy = false; syncControls(); }
-});
-if (/^[a-f0-9]{64}$/.test(token)) void load();
-else { reload.disabled = true; status.textContent = errors.forbidden; }
+export const managerScript = `
+const token=location.hash.slice(1); history.replaceState(null,'','/');
+const $=id=>document.getElementById(id);
+const status=$('status');
+let inventory=[], active, baseline, selected=new Set(), paused=new Set(), busy=false, previewId, editorDraft;
+const errors={forbidden:'Session unavailable. Open a new manager from the CLI.',offline:'Gateway offline. Configuration remains available; permissions require a running gateway.',disk_changed:'Configuration changed in another session. Reload and review again.',stale_policy:'Permissions changed in another session. Reload before retrying.',migration_changed:'Managed provider changed. Run kz-codemode doctor before retrying.',activation_failed_restored:'Activation failed. Previous configuration and runtime were restored.',restore_failed:'Activation and restoration could not be verified. Run kz-codemode doctor; do not retry blindly.',managed_busy:'Another managed operation is in progress. Reload after it finishes.',preview_expired:'Preview expired or already used. Preview the change again.',invalid_request:'Invalid connection fields. Check the URL, command, and JSON values.',verification_failed:'Could not verify activation. Reload and inspect the scope before retrying.'};
+async function api(path,body,method='POST') {const res=await fetch('/api/'+path,{method:body?method:'GET',headers:{Authorization:'Bearer '+token,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined});const data=await res.json();if(!res.ok)throw Error(errors[data.code]||'Request failed. Reload before retrying.');return data;}
+function message(text,error=false){status.textContent=text;status.classList.toggle('error',error);}
+function node(tag,text,cls){const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(cls)el.className=cls;return el;}
+const keyOf=(server,tool)=>JSON.stringify([server,tool]);
+function setBusy(value){busy=value;document.querySelectorAll('button,input,select,textarea').forEach(el=>{el.disabled=value||el.dataset.locked==='true';});}
+function dirty(){return baseline&&(JSON.stringify([...selected].sort())!==JSON.stringify(baseline.allow.map(x=>keyOf(x.server,x.tool)).sort())||JSON.stringify([...paused].sort())!==JSON.stringify([...baseline.paused].sort()));}
+function renderInventory(){const host=$('inventory');host.replaceChildren();const query=$('search').value.toLowerCase();let count=0;for(const scope of inventory){if(scope.error)host.append(node('p',scope.label+': configuration unavailable. Run doctor.','error'));for(const server of scope.servers){if(!(server.name+' '+scope.label).toLowerCase().includes(query))continue;count++;const row=node('button',undefined,'row');row.type='button';row.setAttribute('aria-pressed',String(active?.scope===scope.id&&active?.name===server.name));const top=node('span',undefined,'row-top');top.append(node('strong',server.name),node('span',server.transport.toUpperCase(),'badge'));row.append(top,node('small',scope.label),node('small',server.endpoint));const states=node('span',undefined,'states');states.append(node('span','Gateway: '+scope.health,scope.health==='verified'?'badge good':'badge warning'),node('span',server.paused?'Permissions: paused · '+server.grants+' saved':server.grants?'Permissions: '+server.grants+' grants':'Permissions: no grants','badge'));row.append(states);row.addEventListener('click',()=>{if(!dirty()||confirm('Discard unsaved permission changes?'))void inspect(scope.id,server.name);});host.append(row);}}if(!count)host.append(node('p',query?'No matching connections.':'No configured connections. Add an MCP to a managed scope.','empty'));}
+function changes(){if(!baseline)return[];const old=new Set(baseline.allow.map(x=>keyOf(x.server,x.tool)));const out=[];for(const key of new Set([...old,...selected]))if(old.has(key)!==selected.has(key)){const [server,tool]=JSON.parse(key);out.push((selected.has(key)?'Allow ':'Revoke ')+server+' / '+tool);}for(const name of new Set([...baseline.paused,...paused]))if(baseline.paused.includes(name)!==paused.has(name))out.push((paused.has(name)?'Pause ':'Resume ')+name);return out;}
+function renderPending(){const items=changes();$('changes').replaceChildren(...items.map(text=>node('li',text)));$('pending').hidden=!items.length;}
+function checkbox(parent,text,checked,disabled,onChange){const label=node('label');const input=node('input');input.type='checkbox';input.checked=checked;input.disabled=disabled;input.dataset.locked=String(disabled);input.addEventListener('change',()=>{onChange(input.checked);renderPending();});label.append(input,node('span',text));parent.append(label);}
+function renderPermissions(){const host=$('catalog');host.replaceChildren();renderPending();if(!baseline)return;const field=node('fieldset');field.append(node('legend','Tool permissions'));checkbox(field,'Pause this connection without losing saved grants',paused.has(active.name),false,value=>{if(value)paused.add(active.name);else paused.delete(active.name);});const tools=new Map((baseline.servers.find(x=>x.name===active.name)?.tools||[]).map(tool=>[tool.name,tool]));for(const grant of baseline.allow)if(grant.server===active.name&&!tools.has(grant.tool))tools.set(grant.tool,{name:grant.tool,unavailable:true,grantable:false});const list=node('ul');for(const tool of tools.values()){const li=node('li');const key=keyOf(active.name,tool.name);checkbox(li,tool.name+(tool.unavailable?' (not in live catalog)':!tool.grantable?' (cannot grant)':''),selected.has(key),!tool.unavailable&&!tool.grantable,value=>{if(value)selected.add(key);else selected.delete(key);});list.append(li);}field.append(list);if(!tools.size)field.append(node('p','No tools in the live catalog. No grants are added automatically.'));host.append(field);}
+async function inspect(scopeId,name){active={scope:scopeId,name};baseline=undefined;selected.clear();paused.clear();$('actions').hidden=false;const scope=inventory.find(x=>x.id===scopeId);$('detail-title').textContent=name;$('detail-meta').textContent=scope.label+' · '+scope.health+' gateway. Health and tool grants are independent.';renderInventory();renderPermissions();setBusy(true);try{baseline=await api('scopes/'+scopeId);selected=new Set(baseline.allow.map(x=>keyOf(x.server,x.tool)));paused=new Set(baseline.paused);renderPermissions();message('Inspecting '+name+' · '+scope.label);}catch(err){$('catalog').append(node('p',err.message));message(err.message,true);}finally{setBusy(false);}}
+async function load(){editorDraft=undefined;previewId=undefined;$('editor').hidden=true;$('confirmation').hidden=true;setBusy(true);message('Loading configured connections…');try{inventory=await api('inventory');$('scope').replaceChildren(...inventory.map(scope=>{const option=node('option',scope.label);option.value=scope.id;return option;}));renderInventory();message('Inventory refreshed. Gateway health does not imply tool permission.');if(active&&inventory.find(x=>x.id===active.scope)?.servers.some(x=>x.name===active.name))await inspect(active.scope,active.name);else{active=undefined;baseline=undefined;$('actions').hidden=true;$('catalog').replaceChildren();$('pending').hidden=true;$('detail-title').textContent='Select a connection';$('detail-meta').textContent='Choose a row to inspect permissions or maintain its configuration.';}}catch(err){message(err.message,true);}finally{setBusy(false);}}
+$('search').addEventListener('input',renderInventory);
+$('reload').addEventListener('click',()=>{if(!dirty()||confirm('Discard unsaved permission changes?'))void load();});
+$('discard').addEventListener('click',()=>{selected=new Set(baseline.allow.map(x=>keyOf(x.server,x.tool)));paused=new Set(baseline.paused);renderPermissions();});
+$('apply').addEventListener('click',async()=>{if(busy||!dirty())return;setBusy(true);try{baseline=await api('scopes/'+active.scope,{version:baseline.version,allow:[...selected].map(key=>{const[server,tool]=JSON.parse(key);return{server,tool};}),paused:[...paused]},'PUT');await load();message('Applied. The live gateway confirmed the saved permissions.');}catch(err){baseline=undefined;renderPermissions();message(err.message+' Reload before retrying.',true);}finally{setBusy(false);}});
+function transportFields(){const http=$('transport').value==='http';$('url-label').hidden=!http;$('command-label').hidden=http;$('args-label').hidden=http;}
+$('transport').addEventListener('change',transportFields);
+function openEditor(kind){if(dirty()&&!confirm('Discard unsaved permission changes?'))return;previewId=undefined;$('confirmation').hidden=true;$('editor').hidden=false;$('connection-form').reset();$('name').value=kind==='add'?'':active.name;$('scope').value=kind==='add'?inventory[0]?.id:active.scope;const target=inventory.find(x=>x.id===$('scope').value);editorDraft={scope:target.id,version:target.version,name:kind==='add'?undefined:active.name,operation:kind};const server=inventory.find(x=>x.id===active?.scope)?.servers.find(x=>x.name===active?.name);$('transport').value=kind==='add'?'http':server.transport;for(const id of ['name','scope','transport']){$(id).dataset.locked=String(kind!=='add');$(id).disabled=kind!=='add';}$('editor-title').textContent=kind==='add'?'Add connection':'Edit '+active.name;transportFields();$('editor').scrollIntoView({block:'start',behavior:'auto'});(kind==='add'?$('name'):$('url')).focus();}
+$('add').addEventListener('click',()=>{if(inventory.length)openEditor('add');else message('No managed scopes. Set up a managed scope from the CLI first.',true);});
+$('edit').addEventListener('click',()=>openEditor('edit'));
+$('cancel-edit').addEventListener('click',()=>{editorDraft=undefined;$('editor').hidden=true;});
+$('scope').addEventListener('change',()=>{if(editorDraft?.operation!=='add')return;const target=inventory.find(x=>x.id===$('scope').value);editorDraft={...editorDraft,scope:target.id,version:target.version};previewId=undefined;$('confirmation').hidden=true;});
+async function showPreview(body,scopeId){setBusy(true);try{const result=await api('connections/'+scopeId+'/preview',body);previewId={id:result.preview,scope:scopeId};$('confirm-summary').textContent=result.operation.toUpperCase()+' '+result.name+' · '+result.scope;$('confirm-fields').textContent=result.fields.length?'Fields supplied: '+result.fields.join(', ')+'. Saved secrets are not displayed.':'Remove connection and its saved grants. Credentials in the private credential store are not deleted.';$('confirmation').hidden=false;$('confirmation').scrollIntoView({block:'start'});$('confirm-change').focus();}catch(err){message(err.message,true);}finally{setBusy(false);}}
+$('connection-form').addEventListener('submit',event=>{event.preventDefault();if(busy||!editorDraft||$('editor').hidden)return;const scopeId=editorDraft.scope;const body={version:editorDraft.version,operation:editorDraft.operation,name:editorDraft.name??$('name').value,transport:$('transport').value};try{for(const id of ['url','command'])if($(id).value)body[id]=$(id).value;for(const id of ['args','headers','env'])if($(id).value.trim())body[id]=JSON.parse($(id).value);void showPreview(body,scopeId);}catch{message('Invalid JSON. Arguments must be an array; headers and environment must be objects.',true);}});
+$('delete').addEventListener('click',()=>{if(dirty()&&!confirm('Discard unsaved permission changes?'))return;const scope=inventory.find(x=>x.id===active.scope);void showPreview({version:scope.version,operation:'delete',name:active.name},scope.id);});
+$('cancel-change').addEventListener('click',()=>{previewId=undefined;$('confirmation').hidden=true;});
+$('confirm-change').addEventListener('click',async()=>{if(busy||!previewId)return;setBusy(true);message('Applying connection and verifying the affected scope…');const preview=previewId;previewId=undefined;try{await api('connections/'+preview.scope+'/confirm',{preview:preview.id});$('confirmation').hidden=true;$('editor').hidden=true;await load();message('Applied. Configuration and running scope verified.');}catch(err){$('confirmation').hidden=true;await load();message(err.message,true);}finally{setBusy(false);}});
+if(/^[a-f0-9]{64}$/.test(token))void load();else{setBusy(true);message(errors.forbidden,true);}
 `;
