@@ -77,6 +77,40 @@ test("queued tool removed before dequeue never dispatches despite unchanged allo
   }
 });
 
+test("failPendingCalls forwards the serialized error details to queued calls", async () => {
+  // ES2022 lib has no Promise.withResolvers; capture the resolver in a stored gate.
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const client = {
+    async callTool(request: { name: string }) {
+      if (request.name === "hold") await gate;
+      return { content: [] };
+    },
+  } as unknown as Client;
+  const broker = new CapabilityBroker({
+    executionId: "fail-pending-details",
+    policy: createPolicySnapshot({ allow: [{ server: "s", tool: "hold" }, { server: "s", tool: "queued" }] }),
+    resolveTool: (server, tool) => server === "s" ? { name: "s", original: { name: tool }, client, limits: {} } : undefined,
+    quotas: { maxConcurrency: 1 },
+  });
+  try {
+    const active = broker.invokeTrusted({ executionId: "fail-pending-details", server: "s", tool: "hold" });
+    const queued = broker.invokeTrusted({ executionId: "fail-pending-details", server: "s", tool: "queued" });
+    const rejected = assert.rejects(queued, (error: unknown) => {
+      assert.ok(error instanceof ExecutionError);
+      assert.equal(error.code, "QUOTA_EXCEEDED");
+      assert.deepEqual(error.details, { code: "OUTPUT_LIMIT", originalSize: 9, maxPerResultBytes: 4 });
+      return true;
+    });
+    broker.failPendingCalls({ code: "QUOTA_EXCEEDED", message: "over", details: { code: "OUTPUT_LIMIT", originalSize: 9, maxPerResultBytes: 4 } });
+    await rejected;
+    release();
+    await active.catch(() => undefined);
+  } finally {
+    release();
+  }
+});
+
 test("serialized pre-admission failures terminate execution", async () => {
   for (const input of [
     "{",

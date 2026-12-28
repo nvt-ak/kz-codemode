@@ -27,6 +27,34 @@ test("stage and probe diagnostics disclose only allowlisted details", () => {
   assert.doesNotMatch(probeError("srv", "read", "secret-code").message, /secret-code/);
 });
 
+test("probeError reports only whitelisted quota keys with safe nonnegative integers", () => {
+  const quota = (details: unknown) => probeError("srv", "read", "QUOTA_EXCEEDED", details).message;
+  assert.match(quota({ code: "OUTPUT_LIMIT", originalSize: 9000, maxPerResultBytes: 512 }), /\(QUOTA_EXCEEDED\) \[reason=OUTPUT_LIMIT maxPerResultBytes=512 observed=9000\]/);
+  assert.match(quota({ maxCalls: 2, observedCalls: 3 }), /\[maxCalls=2 observed=3\]/);
+  assert.match(quota({ maxConcurrency: 4 }), /\[maxConcurrency=4\]/);
+  // Hostile, malformed, and non-finite values never reach the message.
+  assert.doesNotMatch(quota({ maxCalls: Infinity }), /maxCalls=/);
+  assert.doesNotMatch(quota({ maxCalls: -1 }), /maxCalls=/);
+  assert.doesNotMatch(quota({ maxCalls: 1.5 }), /maxCalls=/);
+  assert.doesNotMatch(quota({ maxCalls: "99" }), /maxCalls=/);
+  assert.doesNotMatch(quota({ maxCalls: { secret: "SECRET_VALUE" } }), /SECRET|maxCalls=/);
+  assert.doesNotMatch(quota({ code: "SECRET_CODE", maxPerResultBytes: 1 }), /SECRET_CODE/);
+  assert.doesNotMatch(quota({ message: "SECRET_MESSAGE", apiKey: "SECRET_KEY", maxPerResultBytes: 1 }), /SECRET|apiKey/);
+  assert.doesNotMatch(quota(["SECRET_ARRAY"]), /SECRET/);
+  assert.doesNotMatch(quota("SECRET_STRING"), /SECRET/);
+  assert.doesNotMatch(quota(null), /\[/);
+  assert.doesNotMatch(quota({ maxCalls: Number.MAX_SAFE_INTEGER + 1 }), /maxCalls=/);
+  // Only QUOTA_EXCEEDED gets quota metadata; other codes keep the existing message.
+  assert.doesNotMatch(probeError("srv", "read", "TOOL_ERROR", { maxCalls: 2 }).message, /maxCalls=/);
+  // Trace details without quota metadata fall back to the root execution details.
+  assert.match(probeError("srv", "read", "QUOTA_EXCEEDED", { cleanup: "pending" }, { maxCalls: 2, observedCalls: 3 }).message, /\[maxCalls=2 observed=3\]/);
+  assert.match(probeError("srv", "read", "QUOTA_EXCEEDED", { maxCalls: 1 }, { maxCalls: 2 }).message, /\[maxCalls=1\]/);
+  assert.equal(
+    probeError("srv", "read", "TOOL_ERROR", { maxCalls: 2 }).message,
+    probeError("srv", "read", "TOOL_ERROR").message,
+  );
+});
+
 test("HTTP probe decodes failed execution envelopes without exposing bodies", async () => {
   const success = JSON.stringify({ status: "succeeded", trace: { records: [{ server: "fixture", tool: "read", status: "success" }] } });
   const cases = ["TIMEOUT", "POLICY_DENIED", "TOOL_ERROR", "SECRET_CODE"].map(code => ({ code, isError: true, text: JSON.stringify({ status: "failed", error: { code, message: "SECRET_BODY" }, trace: { records: [{ server: "fixture", tool: "read", status: "error", error: { code, message: "SECRET_BODY" } }] } }) }));

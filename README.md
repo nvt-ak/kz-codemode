@@ -14,7 +14,10 @@ The picker asks before connecting to upstream servers, lets you select exact
 capabilities per scope, and confirms a smoke probe and migration. Use arrow keys
 and Enter for argument options; typed values and full JSON are hidden. Optional
 fields can be skipped, and Advanced full JSON supplies the complete argument
-object. Discovery has a
+object. In the structured field wizard, recognized numeric `limit`, `pageSize`,
+`page_size`, `perPage`, and `per_page` fields may offer a schema-validated small
+smoke default; choose **Omit field** to retain upstream behavior. Advanced full
+JSON remains exactly as entered. Discovery has a
 120-second per-server default deadline; use `--discovery-timeout-ms MS` to override
 it (1–900000 ms) for slow-starting servers. This affects setup discovery only; it
 does not change gateway request timeouts or use upstream runtime timeout settings. Tool annotations

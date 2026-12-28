@@ -220,7 +220,7 @@ export class CapabilityBroker {
   failPendingCalls(error?: SerializedError): void {
     this.fatalPreAdmission(
       error
-        ? new ExecutionError(error.code, error.message, error.callId)
+        ? new ExecutionError(error.code, error.message, error.callId, error.details)
         : new ExecutionError(
             "TOOL_ERROR",
             "Script completed with pending tool calls",

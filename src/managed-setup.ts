@@ -443,16 +443,16 @@ export async function probe(
       const result = await client.callTool({
         name: "execute",
         arguments: {
-          code: "return await mcp.call(args.server, args.tool, args.arguments);",
+          code: "await mcp.call(args.server, args.tool, args.arguments); return true;",
           arguments: readProbe,
         },
       });
       const content = result.content as Array<{ type: string; text?: string }>;
       let execution: {
         status?: string;
-        error?: { code?: unknown };
+        error?: { code?: unknown; details?: unknown };
         trace?: {
-          records?: Array<{ server?: string; tool?: string; status?: string; error?: { code?: unknown } }>;
+          records?: Array<{ server?: string; tool?: string; status?: string; error?: { code?: unknown; details?: unknown } }>;
         };
       };
       try {
@@ -473,7 +473,7 @@ export async function probe(
         )
       ) {
         const record = execution.trace?.records?.find((entry) => entry && typeof entry === "object" && entry.server === readProbe.server && entry.tool === readProbe.tool && entry.status === "error");
-        throw probeError(readProbe.server, readProbe.tool, record?.error?.code ?? execution.error?.code);
+        throw probeError(readProbe.server, readProbe.tool, record?.error?.code ?? execution.error?.code, record?.error?.details, execution.error?.details);
       }
     }
   } finally {
