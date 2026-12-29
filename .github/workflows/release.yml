@@ -59,7 +59,7 @@ jobs:
         shell: bash
         run: |
           version=${GITHUB_REF_NAME#v}
-          tarball="release-artifacts/nvt-ak-kz-codemode-$version.tgz"
+          tarball="./release-artifacts/nvt-ak-kz-codemode-$version.tgz"
           if ! npm publish "$tarball" --ignore-scripts; then
             # A rerun may follow a successful publish and a failed release upload.
             # Continue only if the immutable registry version contains these same bytes.

@@ -1,19 +1,24 @@
 # kz-codemode
 
-A minimal single-user local MCP gateway. It connects configured stdio or Streamable HTTP upstreams and offers a discovery interface, a native tool proxy, and an opt-in gated `execute` tool that runs agent JavaScript in a hardened one-shot QuickJS container. This is not a production security boundary: there is no authentication, multitenancy, persistence, or remote deployment support, and any local process able to connect can call tools. Only connect trusted upstreams and clients. See [security model](docs/security-model.md) for the exact supported profile and residual risks.
+`kz-codemode` is a local MCP gateway for one user. Point your MCP client at the gateway instead of connecting it directly to each upstream server. The gateway connects to local commands over stdio or remote services over Streamable HTTP, and only forwards tool calls you explicitly allow.
+
+- **Use an existing MCP configuration:** `kz-codemode setup` migrates supported OMP, Claude Code, or Codex configurations. Use `kz-codemode manage` to add connections and change tool permissions afterward.
+- **Run a standalone gateway:** Write a YAML config and start it with `kz-codemode serve`. This does not change your client configuration or require Docker for native tool proxying.
+
+This is a local tool, not a production security boundary. Use trusted clients and upstreams, keep the listener on loopback, and do not expose it to the network. On a standalone gateway, any local process that can reach the listener can call tools allowed by policy. See the [security model](docs/security-model.md).
 
 ## Install
 
-Requires Node.js 22+ and npm. The `fs-ext` native dependency may require a C/C++ toolchain and Python for `node-gyp`. Managed setup and optional Code Mode also require Docker on the supported sandbox profile.
+Requires Node.js 22+ and npm. Installing the native `fs-ext` dependency may require a C/C++ toolchain and Python. Managed setup and optional JavaScript execution also need Docker on a [supported host](docs/security-model.md).
 
-**GitHub Releases:** install the `.tgz` attached to a [versioned release](https://github.com/nvt-ak/kz-codemode/releases). For a private repository, download the asset from GitHub first, then install the local file.
+**From GitHub Releases:** Download `nvt-ak-kz-codemode-0.1.1.tgz` from the [release](https://github.com/nvt-ak/kz-codemode/releases/tag/v0.1.1), then run this from the download directory:
 
 ```sh
-npm install -g https://github.com/nvt-ak/kz-codemode/releases/download/v0.1.0/nvt-ak-kz-codemode-0.1.0.tgz
+npm install -g ./nvt-ak-kz-codemode-0.1.1.tgz
 kz-codemode --help
 ```
 
-**GitHub Packages:** configure `@nvt-ak` in your user `~/.npmrc`, with a GitHub personal access token (classic) that has `read:packages` and access to the package. Set `NODE_AUTH_TOKEN` in the shell; keep the token out of the repository.
+**Or from GitHub Packages:** Add the following to your user `~/.npmrc`. Set `NODE_AUTH_TOKEN` in your shell to a classic GitHub personal access token with `read:packages` and access to the package. Do not commit the token.
 
 ```ini
 @nvt-ak:registry=https://npm.pkg.github.com
@@ -21,263 +26,102 @@ kz-codemode --help
 ```
 
 ```sh
-npm install -g @nvt-ak/kz-codemode@0.1.0
+npm install -g @nvt-ak/kz-codemode@0.1.1
 kz-codemode --help
 ```
 
-### Cut a release
+## Migrate an existing MCP configuration
 
-1. Set `version` in `package.json` and add the matching dated `## [X.Y.Z] - YYYY-MM-DD` section in [CHANGELOG.md](CHANGELOG.md). Commit both before tagging.
-2. Push the commit, then create and push a matching tag, for example `git tag -a v0.1.0 -m v0.1.0` followed by `git push origin v0.1.0`. A branch push alone does not publish.
-3. The [release workflow](.github/workflows/release.yml) checks the tag and changelog, verifies an installation from the npm tarball, and runs the real Docker isolation tests on Ubuntu 24.04 x86-64. When both checks pass, it publishes the same tarball to GitHub Packages and GitHub Releases. Release notes come from the matching changelog section.
-
-## Managed setup
-
-Interactive selection (requires a terminal):
+From your project directory, preview what setup would change. The preview does not connect to upstreams or write files.
 
 ```sh
-node dist/cli.js setup --source ~/.omp/agent/mcp.json
+kz-codemode setup --dry-run
 ```
 
-The picker asks before connecting to upstream servers, lets you select exact
-capabilities per scope, and confirms a smoke probe and migration. Use arrow keys
-and Enter for argument options; typed values and full JSON are hidden. Optional
-fields can be skipped, and Advanced full JSON supplies the complete argument
-object. In the structured field wizard, recognized numeric `limit`, `pageSize`,
-`page_size`, `perPage`, and `per_page` fields may offer a schema-validated small
-smoke default; choose **Omit field** to retain upstream behavior. Advanced full
-JSON remains exactly as entered. Discovery has a
-120-second per-server default deadline; use `--discovery-timeout-ms MS` to override
-it (1–900000 ms) for slow-starting servers. This affects setup discovery only; it
-does not change gateway request timeouts or use upstream runtime timeout settings. Tool annotations
-are advisory; selected tools can have side effects. For automation, continue to
-supply explicit `--allow-read`, `--read-probe`, and
-`--acknowledge-closed-writers` options as described below.
-
-Managed setup discovers supported OMP, Claude, and Codex MCP configurations and
-explicit project `.mcp.json` files, then migrates enabled entries to a local
-managed gateway. It preserves disabled entries and unrelated configuration.
-Each provider/project scope receives its own gateway and credential. Stop MCP
-clients and other configuration writers before running migration or rollback.
-
-Setup also adds a managed kz-codemode usage block to `AGENTS.md` and `CLAUDE.md`
-in each `--project` directory (or the current directory when none is supplied).
-Existing content outside that block is preserved. Dry-run previews these paths
-without writing; rollback restores existing files and removes files setup created.
-
-Prerequisites: Node 22 or later, a working Docker daemon, and a host matching the
-approved sandbox isolation profile. The native `fs-ext` dependency needs a C++
-build toolchain and must be built for the Node version and architecture running
-setup; after changing Node ABI, rebuild dependencies and reinstall the managed
-runtime. The native lock has been verified on macOS arm64 with Node 22; other
-platforms require their own verification.
+Close MCP clients and other programs that can change their configuration. Run setup in a terminal, select the scopes and individual tools to allow, and approve one upstream read-only probe per scope. The probe makes a real call, so review its arguments before confirming.
 
 ```sh
-kz-codemode setup --dry-run --project /path/to/project
-kz-codemode setup --acknowledge-closed-writers --project /path/to/project \
-  --allow-read server:read_tool \
-  --read-probe '{"server":"server","tool":"read_tool","arguments":{}}'
-kz-codemode doctor
-kz-codemode rollback
-```
-
-The current directory is discovered automatically. Repeat `--project` for additional
-projects. Alternatively, repeat `--source PATH` to select only named provider files
-(`mcp.json`, `.claude.json`, `.mcp.json`, or `config.toml`); selection replaces
-automatic discovery, and `--project` does not add files to it. Paths are resolved
-through symlinks and duplicate files are processed once. Missing or unsupported
-selected files fail setup. Repeat `--allow-read` for each approved tool, and
-`--read-probe` for each scope.
-Each scope needs an approved read-only probe with safe arguments; the probe invokes
-the upstream. The acknowledgment confirms that providers and editors are closed;
-it cannot enforce that condition. Without explicit approvals, an interactive terminal can
-prompt for them. `--port` selects the first local port (default 20219); each
-scope uses a successive port. Dry-run does not start upstreams or change files.
-After installing a new CLI version from either source above, update the managed
-release and restart its gateways without re-running migration:
-
-```sh
-kz-codemode update
+kz-codemode setup
 kz-codemode doctor
 ```
 
-`update` builds and verifies the sandbox image before stopping gateways. It keeps
-provider files, policy and credentials unchanged, updates all managed scopes, and
-restores their previous runtime releases if cutover fails. Reconnect MCP clients
-after completion. `setup` on an active migration does not upgrade its runtime.
+Reopen your MCP client after setup. Setup preserves disabled entries and unrelated settings. It creates a separate gateway and credential for each provider/project scope and adds a managed usage block to project `AGENTS.md` and `CLAUDE.md`. Backups and credentials are stored in a private managed directory; do not share it.
 
-Run `kz-codemode manage` to open the local browser permission editor at
-`http://127.0.0.1:20218`. If the port is in use, close the other listener first.
-The Connections and Tool permissions lists scroll independently.
-**Select all grantable tools** selects or clears eligible tools for the current
-connection without changing its paused state or saved grants missing from the
-live catalog. Review exact tool grants or pause a server, then review
-**Pending changes** and choose **Save / Apply**. Pausing denies new calls to that
-server without deleting its tool selections. Resuming restores those selections;
-calls already dispatched are not interrupted. Catalog entries and read-only
-annotations do not grant access.
-
-To add an upstream, choose **Add MCP** and select its scope and transport. For
-HTTP, choose **No authentication**, **HTTP headers** for a PAT or API key, or
-**OAuth**. For OAuth, add any separately hosted authorization-server origins,
-preview the change, and choose **Sign in with OAuth**. Complete consent before
-choosing **Confirm and restart scope**. The current gateway is not changed by
-sign-in alone. Editing defaults to keeping saved authentication; switching modes
-replaces it. Saved headers and tokens are not displayed in the manager. New
-connections start without tool grants.
-
-The editor reports **Applied** only after the live gateway verifies the saved
-policy. If a conflict or timeout leaves an apply unconfirmed, reload saved policy
-before retrying; a lost response does not mean the write was undone. Changes
-survive a gateway restart and `update`; `rollback` still restores the original
-provider files and stops the managed gateways. A running older gateway without
-manager support requires a separate `kz-codemode update`; the editor never updates
-or starts a gateway. Keep the temporary browser link private and close the editor's
-listener with Ctrl+C in the terminal that launched it.
-
-`doctor` checks migration and gateway readiness. `rollback` restores backed-up
-originals when the managed files have not changed; reconnect MCP clients after
-migration or rollback. The private managed directory contains backups and
-credentials; do not share it.
-
-Managed operations coordinate with a private advisory lock and check provider
-contents immediately before replacement. Detected external edits are preserved
-as conflicts. A writer that ignores the lock can still write between the final
-check and rename: the filesystem does not provide a portable atomic
-compare-and-replace operation. The lock does not protect noncooperating writers.
-
-## OAuth for managed upstreams
-
-Create an operator-authored YAML mapping, without credentials. `source` is the
-realpath of a discovered provider file; `scope` is the exact JSON path to its
-server map (for a top-level OMP/Claude file, `[mcpServers]`). The resource must
-match the existing HTTP upstream URL. List each separately hosted authorization
-server origin explicitly in `trustedOrigins`; only the resource origin and those
-origins are allowed for SDK discovery, registration and token requests. Remote
-origins must use HTTPS; loopback HTTP is allowed for explicit local fixtures.
-Redirects are rejected, and DNS resolution is not pinned. Changing the trust list
-creates a separate credential-store identity and requires login again.
-OAuth cannot be combined with a static
-`Authorization` header. Unsupported provider-native auth fields are rejected.
-
-```yaml
-version: 1
-upstreams:
-  - source: /absolute/real/path/to/mcp.json
-    scope: [mcpServers]
-    server: example
-    resource: https://example.com/mcp
-    profile: example-user
-    trustedOrigins: [https://login.example.com]
-```
-
-Authenticate before setup; use the same source, scope and server selector for
-`status` and `logout`. For project sources, repeat `--project /path/to/project`
-with both auth and setup commands. The selector scope is a JSON array. Auth
-commands discover only their selected `--source` file.
+To target specific files instead of using automatic discovery, repeat `--source PATH`. Use `--project PATH` to add project directories when discovering configurations. For automation, pass explicit approvals instead of using the interactive picker:
 
 ```sh
-kz-codemode auth login --auth-config ./auth.yaml --source /absolute/real/path/to/mcp.json --scope '["mcpServers"]' --server example
-kz-codemode auth status --auth-config ./auth.yaml --source /absolute/real/path/to/mcp.json --scope '["mcpServers"]' --server example
-kz-codemode setup --dry-run --auth-config ./auth.yaml
-kz-codemode setup --auth-config ./auth.yaml --acknowledge-closed-writers --allow-read example:read_tool --read-probe '{"server":"example","tool":"read_tool","arguments":{}}'
+kz-codemode setup --source "$HOME/.omp/agent/mcp.json" \
+  --acknowledge-closed-writers \
+  --allow-read example:read_document \
+  --read-probe '{"server":"example","tool":"read_document","arguments":{"id":"test"}}'
 ```
 
-The same selector works after migration and rollback. Setup retains the validated
-nonsecret mapping in its private mutable managed directory; modifying the mapping
-or migrated provider file causes validation to fail closed.
+Replace the example server, tool and arguments with a safe probe for your configuration. Repeat `--allow-read` for each approved tool and `--read-probe` for each scope. For slow discovery, `--discovery-timeout-ms` overrides the 120-second per-server setup deadline; it does not change runtime request limits.
 
-Replace `login` with `logout` to revoke locally stored credentials. The SDK
-supports authorization-code with PKCE, metadata discovery, dynamic client
-registration and refresh-token grants. Browser authorization occurs only for
-explicit login. Credentials are stored privately in `~/.kz-codemode/oauth`,
-outside installed releases; the gateway configuration holds references, not
-tokens. The local provider-to-gateway bearer is separate from upstream OAuth.
-No OS Keychain integration, provider-cache import or live vendor consent has
-been verified.
+### Manage, update, or roll back
 
-## Start
+| Command | What it does |
+| --- | --- |
+| `kz-codemode manage` | Opens the local browser editor at `http://127.0.0.1:20218`. Add or edit connections, pause a server, or change permissions for individual tools. Review **Pending changes** and select **Save / Apply**. |
+| `kz-codemode doctor` | Checks managed configuration and gateway readiness. |
+| `kz-codemode update` | Rolls out the newly installed CLI version to managed gateways without migrating client files again. Keeps configuration, permissions, and credentials. Reconnect clients afterward. |
+| `kz-codemode rollback` | Stops managed gateways and restores backed-up originals. Close clients first; external edits are preserved as conflicts rather than overwritten. |
 
-Requires Node 22 and pnpm. Install with `corepack pnpm install`, build with `corepack pnpm build`, test with `corepack pnpm test`.
-The root test lifecycle installs sandbox dependencies from `sandbox/package-lock.json`
-with `npm ci` before building, so QuickJS regression tests need no separate local install.
+Use **Add MCP** to add a stdio or HTTP connection. HTTP supports no authentication, custom headers, or OAuth. For OAuth, review any separately hosted authorization origins, finish sign-in, then choose **Confirm and restart scope**. Sign-in alone does not change a running gateway. New connections start with no tool grants. Pausing a server blocks new calls without deleting its grants or interrupting calls already dispatched.
 
-Create a YAML config outside version control. Starting the gateway runs configured stdio commands and connects to configured HTTP services, so inspect it first.
+If **Save / Apply** times out, reload the saved policy before retrying; a lost response does not prove the change failed. Keep the browser link private and press Ctrl+C in the terminal to close the editor. For command-line OAuth, use `kz-codemode auth login|status|logout`; run `kz-codemode --help` for source and scope selectors.
+
+## Run a standalone gateway
+
+Save a config such as `gateway.yaml` outside version control. Replace the example command and tool with your own trusted server and an exact tool name. See [configuration](docs/configuration.md) for HTTP upstreams, credentials, environment variables, and request deadlines.
 
 ```yaml
 servers:
   example:
     transport: stdio
     command: node
-    args: ["/path/to/server.js"]
-    env:
-      EXAMPLE: value
-    inheritEnv: [LANG]
-    idleTimeoutMs: 60000
-    maxTotalTimeoutMs: 300000
-  remote:
-    transport: http
-    url: https://example.com/mcp
-    headers:
-      Authorization: "Bearer replace-me"
+    args: ["/absolute/path/to/mcp-server.js"]
+policy:
+  allow:
+    - server: example
+      tool: read_document
 ```
 
 ```sh
-node dist/cli.js config validate --input gateway.yaml
-node dist/cli.js serve --config gateway.yaml
+kz-codemode config validate --input gateway.yaml
+kz-codemode serve --config gateway.yaml
 ```
 
-The listener binds `127.0.0.1:20219` (override port with `--port`). It validates Host and Origin headers. MCP endpoint `/mcp` exposes `search` and `describe`, plus `execute` only when the sandbox gate below passes; `/mcp?codemode=false` exposes native tools. The query mode must remain unchanged throughout an HTTP session. Native names use a bounded stable SHA-256 identifier of the upstream and original name; a collision fails discovery rather than routing ambiguously. Refresh replaces the discovery snapshot only after every upstream is listed successfully, and sends list-changed notifications. A failed refresh keeps the previous snapshot. There is no automatic reconnect.
+Validation checks the config format; starting the gateway actually starts configured commands and connects to configured URLs. An empty or omitted allowlist denies tool calls. Discovering a tool does not grant permission to call it.
 
-## Code execution (opt-in, gated)
+Configure your client for Streamable HTTP and pick one endpoint per MCP session:
 
-`execute` is registered only when the operator sets `KZ_SANDBOX_IMAGE` (and optionally pins `KZ_SANDBOX_IMAGE_ID`) and the isolation gate passes a live probe at startup. Docker Engine on Ubuntu 24.04 x86-64 uses the `linux/amd64` profile; the `linux/arm64` profile remains supported. The Linux Docker daemon and image must use the same architecture. Without a configured image or a passing gate, `execute` is omitted from discovery, direct calls fail closed, and code is never run without isolation — there is no fallback. Build the native image from `sandbox/` (pinned `node` base digest and `quickjs-emscripten` 0.32.0):
+| Endpoint | What the client sees |
+| --- | --- |
+| `http://127.0.0.1:20219/mcp?codemode=false` | Native proxy tools. Use this for clients that should call upstream tools directly through the gateway. |
+| `http://127.0.0.1:20219/mcp` | `search` and `describe` for discovery, plus `execute` only when enabled and the isolation check passes. |
+
+Use `--port` to change the default port. To preview a Claude or Codex config without changing it, run `kz-codemode config import --from claude --input /path/to/config.json` (use `--from codex` for TOML). The preview redacts values and is not a ready-to-run gateway config. See [manual client migration](docs/client-migration.md) for client connection examples.
+
+## Experimental JavaScript execution
+
+`execute` lets an agent call multiple approved MCP tools from one JavaScript program via `mcp.call`. It is off by default. Enable it only if you need it: the [benchmark](docs/testing-benchmarks.md) did not meet its round-trip and token-savings targets.
+
+From a source checkout, build the sandbox image and point the installed CLI at it:
 
 ```sh
 docker build -t kz-codemode-sandbox:latest sandbox/
-KZ_SANDBOX_IMAGE=kz-codemode-sandbox:latest node dist/cli.js serve --config gateway.yaml
+KZ_SANDBOX_IMAGE=kz-codemode-sandbox:latest kz-codemode serve --config gateway.yaml
 ```
 
-**Status: experimental, not enabled by default.** The T09 benchmark ([method and raw reports](docs/testing-benchmarks.md), [release checklist](docs/release-checklist.md)) found the S1/S2 outcome gates missed on both model-free and billed runs for both pinned clients, even though the security/correctness gates passed within the local threat model. Until a product change (smaller model-visible trace, fewer discovery turns) passes a re-run of the same pre-registered benchmark, operators should leave `KZ_SANDBOX_IMAGE` unset and use discovery/native. Disabling is a restart without the variable; discovery and native policy keep working (rehearsed by `integration/release-rehearsal.mjs`).
+The Linux Docker daemon and image must use the same supported architecture (`linux/arm64` or `linux/amd64`, including Docker Engine on Ubuntu 24.04 x86-64 for amd64). The gateway only exposes `execute` if the startup isolation probe passes; there is no unsandboxed fallback. Restart without `KZ_SANDBOX_IMAGE` to turn it off. See [operations](docs/operations.md) for diagnostics and [security model](docs/security-model.md) for limits.
 
-The model-visible schema is `{ code: string, arguments?: object }`. Inside the sandbox, `args` holds the passed arguments and `mcp.call` is the only capability:
-
-```js
-const item = mcp.json(await mcp.call("alpha", "lookup", { id: args.id }));
-// Equivalent toolRef form using the { server, tool } pair from search/describe:
-const item2 = mcp.json(await mcp.call({ server: "alpha", tool: "lookup" }, { id: args.id }));
-return { item, item2 };
-```
-
-`mcp.text(res)` joins text content of a raw MCP tool envelope; `mcp.json(res)` parses it. Tool errors (`isError: true`) throw catchable errors recorded as warnings, so `try/catch` can continue with partial output; policy denials, malformed calls, and quota errors are fatal. The final result must be a JSON value — functions, symbols, bigint, cyclic structures, non-finite numbers, and nested `undefined` are rejected explicitly. Statically known literal `mcp.call` targets are policy-checked by AST preflight before any container starts (all denied tools are reported together with exact `configSuggestions`, and policy is never mutated); computed targets are checked again by the broker immediately before dispatch. After an operator policy hot reload (`SIGHUP`), rerunning `execute` in the same MCP session starts fresh from the beginning — results are never resumed or auto-retried. Sizes are bounded (code/arguments 64 KiB each; default quotas: 32 calls, concurrency 4, 256 KiB per result, 512 KiB aggregate, 256 KiB final output, 64 KiB trace). The trace returned to the model contains per-call server/tool, status, duration and output byte counts plus a policy-version summary — no arguments or result payloads. That trace is model-visible overhead: on the T09 benchmark workload it measured ~610 proxy tokens per execute envelope, a key reason the S2 token gate missed. Stale labeled containers from a killed gateway are reported at startup and removed only manually (see [operations](docs/operations.md)).
-
-Caught tool errors expose `message` (upstream text when present), `code`, `callId`,
-and `details` with text `content` and optional `structuredContent`. `_meta`, non-text
-content and host stacks are omitted. Treat upstream diagnostics as potentially
-sensitive: return only what is needed. Trace and warnings retain generic messages,
-not upstream content. Uncaught tool errors retain the same diagnostics in the final
-execution error. Rebuild the sandbox image to apply changes to its error bridge.
-
-## Read-only configuration preview
+## Develop and release
 
 ```sh
-node dist/cli.js config import --from codex --input /path/to/fixture.toml
-node dist/cli.js config import --from claude --input /path/to/fixture.json
-node dist/cli.js config import --from claude --input /path/to/fixture.json --scope /absolute/project/path
+pnpm install --frozen-lockfile
+pnpm build
+pnpm test
 ```
 
-Only the explicit file is read. No client configuration is changed, no imported command or helper is executed and no environment variable is expanded. Claude scope defaults to top-level `mcpServers`; `--scope` selects exactly one `projects[path].mcpServers` entry, without merging scopes. SSE and unsupported server fields are rejected, not converted. Disabled Codex servers are skipped with a warning. This is a lossy preview, not a runnable configuration: arguments, header and environment values are redacted, except simple `${VAR}` references; URL userinfo, query and fragment are removed. Placeholders and removed URL portions must be restored manually. Command names, server names, URL paths and environment/header keys remain visible and may themselves contain sensitive data; inspect before sharing preview output. References are not resolved by the gateway.
-
-## Technical spike and limitations
-
-The official MCP v2 SDK is used for clients, server and HTTP transport; tests exercise mock stdio and HTTP upstreams, pagination and native result forwarding. This does not establish behavior for every MCP version, schema dialect, upstream notification race or transport failure. Native input validation and upstream results are handled by the SDK and upstream; there is no independent arbitrary JSON Schema validation layer. Only tools are proxied, not resources or prompts. `search` and `describe` are discovery; `execute`, when its isolation gate passes, runs inside a container with no network, host filesystem, credentials, or Node APIs and can only reach upstreams through the policy-checking broker. No safety claim is made beyond the verified `linux/arm64` profile in the [security model](docs/security-model.md).
-
-## Upstream isolation and request limits
-
-Stdio children inherit only `PATH` by default. `inheritEnv` explicitly names additional variables copied from the gateway process, while `env` supplies literal values and overrides inherited values. In particular, `HOME`, proxy settings and cloud credentials are not inherited automatically. Some tools require `HOME`, platform-specific variables or proxies; add only what each trusted upstream needs. Passing `HOME` may expose files and credentials accessible to the gateway user: this environment filter is not a filesystem sandbox. Configuration values are not interpolated; keep secrets out of version control.
-
-For each upstream, `idleTimeoutMs` (default 60000) and `maxTotalTimeoutMs` (default 300000) are positive integer milliseconds. Tool progress resets the idle timer, including when the downstream did not request progress; an independent hard deadline cannot be extended by progress. List requests also have both limits, per SDK request; initialization and an entire multi-page listing are not covered by a single total deadline. Cancellation is cooperative and does not prove upstream side effects were rolled back. Calls are not retried by the gateway.
-
-## Design decisions and next steps
-
-Inspired by the Shift audit, native names are deterministic hashes of upstream and original names; native results remain intact, including structured content, metadata and errors. Unsupported schema constructs must be reported explicitly rather than silently weakened when an execution interface is designed. `execute` is provided only behind the verified isolation profile gate; an unapproved or unavailable profile disables it without fallback, and policy denials never fall back to native/tools/call. Future work includes broader cancellation and refresh-race tests, explicit authorization, and deployment/security design; none are implemented or implied by this local prototype.
+Set the next version in `package.json` and add a matching dated entry to [CHANGELOG.md](CHANGELOG.md). Commit the changes, then push a new `vX.Y.Z` tag for that commit. A branch push alone does not publish. The [release workflow](.github/workflows/release.yml) checks installation from the tarball and runs Docker isolation tests on Ubuntu x86-64 before publishing the same tarball to GitHub Packages and GitHub Releases. Release notes come from the changelog.

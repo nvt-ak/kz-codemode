@@ -2,6 +2,16 @@
 
 User-visible changes are recorded here by release. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.1.1] - 2026-12-29
+
+### Fixed
+
+- Publish the release tarball as a local file so npm does not treat its path as a GitHub repository.
+
+### Documentation
+
+- Rewrite the README around the installed `kz-codemode` command, with separate quick starts for managed setup and standalone use.
+
 ## [0.1.0] - 2026-12-29
 
 First packaged release. Includes the local MCP gateway, managed client migration and connection editor, and experimental Code Mode.
