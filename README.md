@@ -79,12 +79,25 @@ provider files, policy and credentials unchanged, updates all managed scopes, an
 restores their previous runtime releases if cutover fails. Reconnect MCP clients
 after completion. `setup` on an active migration does not upgrade its runtime.
 
-Run `kz-codemode manage` to open the local browser permission editor. Select an
-existing managed scope, review exact tool grants or pause a server, then review
+Run `kz-codemode manage` to open the local browser permission editor at
+`http://127.0.0.1:20218`. If the port is in use, close the other listener first.
+The Connections and Tool permissions lists scroll independently.
+**Select all grantable tools** selects or clears eligible tools for the current
+connection without changing its paused state or saved grants missing from the
+live catalog. Review exact tool grants or pause a server, then review
 **Pending changes** and choose **Save / Apply**. Pausing denies new calls to that
 server without deleting its tool selections. Resuming restores those selections;
 calls already dispatched are not interrupted. Catalog entries and read-only
-annotations do not grant access. The editor does not add upstreams or manage credentials.
+annotations do not grant access.
+
+To add an upstream, choose **Add MCP** and select its scope and transport. For
+HTTP, choose **No authentication**, **HTTP headers** for a PAT or API key, or
+**OAuth**. For OAuth, add any separately hosted authorization-server origins,
+preview the change, and choose **Sign in with OAuth**. Complete consent before
+choosing **Confirm and restart scope**. The current gateway is not changed by
+sign-in alone. Editing defaults to keeping saved authentication; switching modes
+replaces it. Saved headers and tokens are not displayed in the manager. New
+connections start without tool grants.
 
 The editor reports **Applied** only after the live gateway verifies the saved
 policy. If a conflict or timeout leaves an apply unconfirmed, reload saved policy

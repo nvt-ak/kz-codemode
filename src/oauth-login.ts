@@ -19,12 +19,17 @@ export async function loginOAuth(store: OAuthStore, resource: string, options: {
     const origin = req.headers.origin;
     if (req.method !== "GET" || host !== `127.0.0.1:${port}` || (origin !== undefined && origin !== `http://127.0.0.1:${port}`)) { res.writeHead(400).end("Invalid callback"); return; }
     const url = new URL(req.url ?? "/", `http://127.0.0.1:${port}`);
-    if (url.pathname !== "/callback" || url.searchParams.getAll("state").length !== 1 || url.searchParams.getAll("code").length !== 1) { res.writeHead(400).end("Invalid callback"); return; }
+    if (url.pathname !== "/callback" || url.searchParams.getAll("state").length !== 1) { res.writeHead(400).end("Invalid callback"); return; }
     const supplied = Buffer.from(url.searchParams.get("state") ?? "");
     const expected = Buffer.from(state);
     if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) { res.writeHead(400).end("Invalid callback"); return; }
-    const code = url.searchParams.get("code")!;
-    if (!code || url.searchParams.getAll("iss").length > 1 || url.searchParams.has("error")) { res.writeHead(400).end("Invalid callback"); return; }
+    if (url.searchParams.getAll("error").length === 1 && !url.searchParams.has("code")) {
+      res.writeHead(400, { "cache-control": "no-store", "referrer-policy": "no-referrer" }).end("Authorization declined. You may close this window.");
+      rejectCallback(new Error("OAuth authorization declined"));
+      return;
+    }
+    const code = url.searchParams.get("code");
+    if (!code || url.searchParams.getAll("code").length !== 1 || url.searchParams.getAll("iss").length > 1 || url.searchParams.has("error")) { res.writeHead(400).end("Invalid callback"); return; }
     res.writeHead(200, { "content-type": "text/plain", "cache-control": "no-store", "referrer-policy": "no-referrer" }).end("Authorization received. You may close this window.");
     resolveCallback({ code, iss: url.searchParams.get("iss") ?? undefined });
   });

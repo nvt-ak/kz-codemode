@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { resolve } from "node:path";
+import { ManagedError } from "./managed-error.js";
 import { authorized, managedPolicyPath, PolicyFailure, policyRuntime, policyViewSchema, readPolicyRequest, registeredScopes, sendJson, type PolicyRequest } from "./managed-policy.js";
 import { managerHtml, managerScript, managerStyles } from "./manager-page.js";
 import { openAuthorization } from "./oauth-login.js";
@@ -41,7 +42,7 @@ async function gatewayPolicy(dir: string, port: number, policy?: PolicyRequest) 
   return view;
 }
 
-export async function startManager(root: string, lifecycle?: ConnectionLifecycle) {
+export async function startManager(root: string, lifecycle?: ConnectionLifecycle, port = 0) {
   root = resolve(root);
   const changeConnection = connectionChanges(root, lifecycle);
   const token = randomBytes(32).toString("hex");
@@ -65,7 +66,7 @@ export async function startManager(root: string, lifecycle?: ConnectionLifecycle
       res.end(content);
       return;
     }
-    const connection = /^\/api\/connections\/(0|[1-9]\d*)(?:\/(preview|confirm))?$/.exec(path);
+    const connection = /^\/api\/connections\/(0|[1-9]\d*)(?:\/(preview|authorize|confirm|cancel))?$/.exec(path);
     const selected = /^\/api\/scopes\/(0|[1-9]\d*)$/.exec(path);
     if (path !== "/api/scopes" && path !== "/api/inventory" && !selected && !connection) {
       sendJson(res, 404, { code: "not_found" });
@@ -97,7 +98,12 @@ export async function startManager(root: string, lifecycle?: ConnectionLifecycle
         const scope = scopes[Number(connection[1])];
         if (!scope) throw new PolicyFailure(404, "not_found");
         if (req.method === "GET" && !connection[2]) sendJson(res, 200, await connectionInventory(scope));
-        else if (mutation) sendJson(res, 200, await changeConnection(scope, await readConnectionRequest(req), connection[2] === "confirm"));
+        else if (mutation) {
+          const interrupted = new AbortController();
+          res.once("close", () => interrupted.abort());
+          const action = connection[2] === "authorize" || connection[2] === "cancel" ? connection[2] : connection[2] === "confirm";
+          sendJson(res, 200, await changeConnection(scope, await readConnectionRequest(req), action, interrupted.signal));
+        }
         else throw new PolicyFailure(405, "invalid_request");
         return;
       }
@@ -115,7 +121,7 @@ export async function startManager(root: string, lifecycle?: ConnectionLifecycle
     }
   });
   const listening = once(server, "listening");
-  server.listen(0, "127.0.0.1");
+  server.listen(port, "127.0.0.1");
   await listening;
   const address = server.address();
   if (!address || typeof address === "string") throw new Error("Manager requires a TCP listener");
@@ -123,8 +129,15 @@ export async function startManager(root: string, lifecycle?: ConnectionLifecycle
   return { server, origin, url: new URL(`${origin}/#${token}`) };
 }
 
+const managerPort = 20218;
+
 export async function launchManager(dir: string) {
-  const { server, url } = await startManager(dir);
+  const { server, url } = await startManager(dir, undefined, managerPort).catch((error: unknown) => {
+    if ((error as NodeJS.ErrnoException | null)?.code === "EADDRINUSE") {
+      throw new ManagedError(`MCP Manager port ${managerPort} is already in use. Close the other listener and try again.`);
+    }
+    throw error;
+  });
   const close = () => { server.close(); server.closeAllConnections(); };
   for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, close);
   try {

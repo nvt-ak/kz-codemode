@@ -260,6 +260,7 @@ Commands:
 main(process.argv.slice(2)).catch((error: unknown) => {
   if (
     process.argv[2] === "setup" ||
+    process.argv[2] === "manage" ||
     process.argv[2] === "doctor" ||
     process.argv[2] === "rollback"
   ) {

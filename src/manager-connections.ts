@@ -6,7 +6,10 @@ import type { ManagedScope } from "./managed-policy.js";
 import { setTimeout as delay } from "node:timers/promises";
 import { parse, stringify } from "yaml";
 import { z } from "zod";
-import { configSchema, parseConfig } from "./config.js";
+import { configSchema, parseConfig, trustedOriginsSchema } from "./config.js";
+import { loginOAuth, openAuthorization } from "./oauth-login.js";
+import { OAuthStore } from "./oauth.js";
+import { oauthDefaultDirectory } from "./oauth-store-path.js";
 import { withManagedLock } from "./managed-lock.js";
 import { PolicyFailure } from "./managed-policy.js";
 import { ensureRuntime } from "./managed-setup.js";
@@ -74,6 +77,11 @@ const changeSchema = z.object({
   url: z.string().optional(), command: z.string().optional(),
   args: z.array(z.string()).optional(),
   headers: z.record(z.string(), z.string()).optional(), env: z.record(z.string(), z.string()).optional(),
+  authentication: z.discriminatedUnion("mode", [
+    z.object({ mode: z.literal("none") }).strict(),
+    z.object({ mode: z.literal("headers") }).strict(),
+    z.object({ mode: z.literal("oauth"), trustedOrigins: trustedOriginsSchema }).strict(),
+  ]).optional(),
 }).strict();
 type Change = z.infer<typeof changeSchema>;
 export async function readConnectionRequest(req: IncomingMessage) {
@@ -103,7 +111,7 @@ export async function connectionInventory(scope: ManagedScope) {
     grants: saved.config.policy.allow.filter(entry => entry.server === name).length,
   })) };
 }
-function candidate(text: string, change: Change) {
+function candidate(text: string, change: Change, id: string) {
   const doc = parse(text);
   const servers = new Map<string, unknown>(Object.entries(doc.servers ?? {}));
   const exists = servers.has(change.name);
@@ -116,15 +124,31 @@ function candidate(text: string, change: Change) {
   } else {
     const previous = exists ? servers.get(change.name) as Record<string, unknown> : {};
     if (exists && change.transport && change.transport !== previous.transport) throw new PolicyFailure(400, "invalid_request");
-    const { version: _, operation: __, name: ___, ...patch } = change;
-    const spec = { ...previous, ...patch };
-    // Validate without normalizing away untouched fields or OAuth bindings.
-    configSchema.shape.servers.parse(Object.fromEntries([[change.name, spec]]));
+    const { version: _, operation: __, name: ___, authentication, ...patch } = change;
+    const spec: Record<string, unknown> = { ...previous, ...patch };
+    if (authentication) {
+      if (spec.transport !== "http" || (authentication.mode !== "headers" && patch.headers !== undefined))
+        throw new PolicyFailure(400, "invalid_request");
+      delete spec.oauth;
+      if (authentication.mode !== "headers") delete spec.headers;
+      if (authentication.mode === "oauth") {
+        spec.oauth = { profile: "manager", scope: `manager:${id}`, trustedOrigins: authentication.trustedOrigins };
+      }
+    } else if (previous.oauth && patch.url !== undefined && patch.url !== previous.url) {
+      throw new PolicyFailure(400, "oauth_login_required");
+    }
     servers.set(change.name, spec);
   }
   doc.servers = Object.fromEntries(servers);
-  configSchema.parse(doc);
-  return stringify(doc);
+  const config = configSchema.parse(doc);
+  const spec = config.servers[change.name];
+  if (change.authentication?.mode === "oauth" && spec?.transport === "http" && spec.oauth) {
+    const url = new URL(spec.url);
+    if (url.username || url.password || url.hash || (url.protocol !== "https:" && !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)))
+      throw new PolicyFailure(400, "invalid_request");
+    return { text: stringify(doc), oauth: { resource: spec.url, ...spec.oauth } };
+  }
+  return { text: stringify(doc) };
 }
 async function replace(dir: string, text: string) {
   const path = join(dir, `.manager-${randomUUID()}.tmp`);
@@ -135,36 +159,83 @@ async function replace(dir: string, text: string) {
     const parent = await open(dir, "r"); try { await parent.sync(); } finally { await parent.close(); }
   } finally { await rm(path, { force: true }); }
 }
-export function connectionChanges(root: string, lifecycle = connectionLifecycle) {
-  const previews = new Map<string, { scope: string; change: Change; expires: number }>();
-  return async (scope: ManagedScope, input: unknown, confirm: boolean) => {
-    if (!confirm) {
+export function connectionChanges(root: string, lifecycle = connectionLifecycle, oauth = {
+  directory: oauthDefaultDirectory(), authorize: openAuthorization,
+}) {
+  type Preview = { scope: string; change: Change; timer: NodeJS.Timeout; login?: AbortController; store?: OAuthStore };
+  const previews = new Map<string, Preview>();
+  const take = (id: string, preview: Preview) => {
+    previews.delete(id);
+    clearTimeout(preview.timer);
+  };
+  const discard = async (id: string, preview: Preview) => {
+    take(id, preview);
+    preview.login?.abort();
+    await preview.store?.logout();
+  };
+  return async (scope: ManagedScope, input: unknown, action: boolean | "authorize" | "cancel", signal?: AbortSignal) => {
+    if (action === false) {
       const parsed = changeSchema.safeParse(input);
       if (!parsed.success) throw new PolicyFailure(400, "invalid_request");
       const saved = await snapshot(scope);
       if (saved.version !== parsed.data.version) throw new PolicyFailure(409, "disk_changed");
-      try { candidate(saved.text, parsed.data); } catch (error) {
+      const id = randomUUID();
+      let requiresOAuth: boolean;
+      try { requiresOAuth = !!candidate(saved.text, parsed.data, id).oauth; } catch (error) {
         if (error instanceof PolicyFailure) throw error;
         throw new PolicyFailure(400, "invalid_request");
       }
-      for (const [id, preview] of previews) if (preview.expires < Date.now()) previews.delete(id);
       if (previews.size >= 32) throw new PolicyFailure(409, "too_many_previews");
-      const id = randomUUID();
-      previews.set(id, { scope: scope.id, change: parsed.data, expires: Date.now() + 300000 });
-      return { preview: id, operation: parsed.data.operation, name: parsed.data.name, scope: scope.label,
+      const preview: Preview = { scope: scope.id, change: parsed.data, timer: setTimeout(() => {
+        void discard(id, preview).catch(() => {});
+      }, 300000).unref() };
+      previews.set(id, preview);
+      return { preview: id, operation: parsed.data.operation, name: parsed.data.name, scope: scope.label, requiresOAuth,
         fields: Object.keys(parsed.data).filter(key => !["version", "name", "operation"].includes(key)),
         restart: "Only this scope will restart. Failed activation restores the previous configuration and runtime." };
     }
     const result = z.object({ preview: z.uuid() }).strict().safeParse(input);
-    const preview = result.success ? previews.get(result.data.preview) : undefined;
-    if (!preview || preview.scope !== scope.id || preview.expires < Date.now()) throw new PolicyFailure(409, "preview_expired");
-    previews.delete(result.data!.preview);
+    if (!result.success) throw new PolicyFailure(400, "invalid_request");
+    const id = result.data.preview;
+    const preview = previews.get(id);
+    if (!preview || preview.scope !== scope.id) throw new PolicyFailure(409, "preview_expired");
+    if (action === "cancel") {
+      await discard(id, preview);
+      return { cancelled: true };
+    }
+    if (preview.login) throw new PolicyFailure(409, "oauth_in_progress");
+    if (action === "authorize") {
+      if (preview.change.authentication?.mode !== "oauth" || preview.store) throw new PolicyFailure(400, "invalid_request");
+      const login = new AbortController();
+      preview.login = login;
+      const abort = signal ? AbortSignal.any([signal, login.signal]) : login.signal;
+      let store: OAuthStore | undefined;
+      try {
+        const saved = await snapshot(scope);
+        if (saved.version !== preview.change.version) throw new PolicyFailure(409, "disk_changed");
+        const binding = candidate(saved.text, preview.change, id).oauth!;
+        abort.throwIfAborted();
+        store = await OAuthStore.open(oauth.directory, binding.resource, binding.scope, binding.profile, binding.trustedOrigins);
+        await loginOAuth(store, binding.resource, { trustedOrigins: binding.trustedOrigins, authorize: oauth.authorize, signal: abort });
+        abort.throwIfAborted();
+        preview.store = store;
+        return { authorized: true };
+      } catch (error) {
+        await store?.logout();
+        if (error instanceof PolicyFailure) throw error;
+        throw new PolicyFailure(422, "oauth_login_failed");
+      } finally {
+        delete preview.login;
+      }
+    }
+    if (preview.change.authentication?.mode === "oauth" && !preview.store) throw new PolicyFailure(409, "oauth_login_required");
+    take(id, preview);
     try {
       return await withManagedLock(root, "migration.lock", async () => {
         try { await verifyActiveMigration(root); } catch { throw new PolicyFailure(409, "migration_changed"); }
         const saved = await snapshot(scope);
         if (saved.version !== preview.change.version) throw new PolicyFailure(409, "disk_changed");
-        const next = candidate(saved.text, preview.change);
+        const next = candidate(saved.text, preview.change, id).text;
         await lifecycle.preflight(scope.dir);
         const prior = await lifecycle.state(scope.dir);
         let written = false;
@@ -193,6 +264,8 @@ export function connectionChanges(root: string, lifecycle = connectionLifecycle)
         }
       }, true);
     } catch (error) {
+      // An unverified restoration may still be running the candidate.
+      if (!(error instanceof PolicyFailure && error.code === "restore_failed")) await preview.store?.logout();
       if (error instanceof PolicyFailure) throw error;
       if (["EAGAIN", "EWOULDBLOCK"].includes((error as NodeJS.ErrnoException).code ?? "")) throw new PolicyFailure(409, "managed_busy");
       throw new PolicyFailure(503, "verification_failed");

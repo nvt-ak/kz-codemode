@@ -14,6 +14,7 @@ import { parseConfig } from "./config.js";
 import { startManager } from "./manager.js";
 import { connectionChanges, connectionInventory, type ConnectionLifecycle } from "./manager-connections.js";
 import { applyMigration } from "./managed-transaction.js";
+import { OAuthStore, StoredOAuthProvider } from "./oauth.js";
 
 async function fixture(t: { after: (fn: () => Promise<void>) => void }) {
   const root = await mkdtemp(join(tmpdir(), "manager-connections-"));
@@ -46,13 +47,14 @@ test("CRUD previews preserve secrets and untouched OAuth, isolate scope, handle 
   assert.equal(inventory.servers[0].paused, true);
   assert.equal(inventory.servers[0].grants, 1);
   assert.ok(!JSON.stringify(inventory).includes("secret"));
-  const preview = await f.change(scope, { version: inventory.version, operation: "edit", name: "same", url: "https://example.com/new" }, false);
+  await assert.rejects(f.change(scope, { version: inventory.version, operation: "edit", name: "same", url: "https://example.com/new" }, false), /oauth_login_required/);
+  const preview = await f.change(scope, { version: inventory.version, operation: "edit", name: "same", headers: { "X-Key": "new-secret" } }, false);
   assert.equal(await readFile(join(scope.dir, "gateway.yaml"), "utf8"), f.original);
   assert.equal(f.calls.length, 0);
   assert.ok(!JSON.stringify(preview).includes("secret"));
   await f.change(scope, { preview: "preview" in preview ? preview.preview : assert.fail("Expected preview") }, true);
   let config = parseConfig(await readFile(join(scope.dir, "gateway.yaml"), "utf8"));
-  assert.deepEqual(config.servers.same, { transport: "http", url: "https://example.com/new", headers: { "X-Key": "saved-secret" }, oauth: { profile: "fixture", scope: "read", trustedOrigins: [] }, idleTimeoutMs: 7000 });
+  assert.deepEqual(config.servers.same, { transport: "http", url: "https://example.com/private?token=secret", headers: { "X-Key": "new-secret" }, oauth: { profile: "fixture", scope: "read", trustedOrigins: [] }, idleTimeoutMs: 7000 });
   for (const spec of [{ name: "local", transport: "stdio", command: "fixture-command", args: ["fixture"], env: { KEY: "fixture-secret" } }, { name: '<img src=x onerror="alert(1)">', transport: "http", url: "https://example.com/mcp" }]) {
     const view = await connectionInventory(scope);
     const next = await f.change(scope, { version: view.version, operation: "add", ...spec }, false);
@@ -69,6 +71,67 @@ test("CRUD previews preserve secrets and untouched OAuth, isolate scope, handle 
   assert.equal(config.servers.same, undefined); assert.deepEqual(config.policy.allow, []); assert.deepEqual(config.policy.paused, []);
   assert.equal(await readFile(join(f.scopes[1].dir, "gateway.yaml"), "utf8"), f.original);
   assert.ok(f.calls.every(call => call.endsWith(scope.dir)));
+});
+
+test("OAuth consent is required before activation, and decline or cancel leaves the scope untouched", async t => {
+  const f = await fixture(t);
+  const scope = f.scopes[0];
+  let base = "";
+  const issuer = createServer(async (req, res) => {
+    const path = new URL(req.url!, base).pathname;
+    res.setHeader("content-type", "application/json");
+    if (path.startsWith("/.well-known/oauth-protected-resource")) return res.end(JSON.stringify({ resource: `${base}/mcp`, authorization_servers: [base] }));
+    if (path === "/.well-known/oauth-authorization-server") return res.end(JSON.stringify({ issuer: base, authorization_endpoint: `${base}/authorize`, token_endpoint: `${base}/token`, registration_endpoint: `${base}/register`, response_types_supported: ["code"], code_challenge_methods_supported: ["S256"], token_endpoint_auth_methods_supported: ["none"] }));
+    if (path === "/register") {
+      let body = ""; for await (const chunk of req) body += chunk;
+      res.writeHead(201); return res.end(JSON.stringify({ ...JSON.parse(body), client_id: "fixture", token_endpoint_auth_method: "none" }));
+    }
+    if (path === "/token") return res.end(JSON.stringify({ access_token: "fixture-oauth-token", token_type: "Bearer" }));
+    res.writeHead(404).end();
+  });
+  const listening = once(issuer, "listening"); issuer.listen(0, "127.0.0.1"); await listening;
+  t.after(async () => { const closed = once(issuer, "close"); issuer.close(); issuer.closeAllConnections(); await closed; });
+  const address = issuer.address(); assert.ok(address && typeof address !== "string"); base = `http://127.0.0.1:${address.port}`;
+  const directory = join(f.root, "oauth");
+  let decline = true;
+  const change = connectionChanges(f.root, f.lifecycle, { directory, authorize: async url => {
+    const callback = new URL(url.searchParams.get("redirect_uri")!);
+    callback.searchParams.set("state", url.searchParams.get("state")!);
+    callback.searchParams.set(decline ? "error" : "code", decline ? "access_denied" : "fixture-code");
+    assert.equal((await fetch(callback)).status, decline ? 400 : 200);
+  } });
+  const draft = { version: (await connectionInventory(scope)).version, operation: "edit", name: "same", url: `${base}/mcp`, authentication: { mode: "oauth" } };
+  await assert.rejects(change(scope, { ...draft, url: "http://example.com/mcp" }, false), /invalid_request/);
+  await assert.rejects(change(scope, { ...draft, headers: { Authorization: "fixture-pat" } }, false), /invalid_request/);
+  const preview = await change(scope, draft, false) as { preview: string; requiresOAuth: boolean };
+  assert.equal(preview.requiresOAuth, true);
+  const input = { preview: preview.preview };
+  await assert.rejects(change(scope, input, true), /oauth_login_required/);
+  await assert.rejects(change(scope, input, "authorize"), /oauth_login_failed/);
+  decline = false;
+  await change(scope, input, "authorize");
+  assert.equal(await readFile(join(scope.dir, "gateway.yaml"), "utf8"), f.original);
+  assert.deepEqual(f.calls, []);
+  await change(scope, input, "cancel");
+  await assert.rejects(change(scope, input, true), /preview_expired/);
+  const next = await change(scope, draft, false);
+  assert.ok("preview" in next);
+  const nextInput = { preview: next.preview };
+  await change(scope, nextInput, "authorize");
+  await change(scope, nextInput, true);
+  const saved = await readFile(join(scope.dir, "gateway.yaml"), "utf8");
+  const config = parseConfig(saved);
+  const spec = config.servers.same;
+  assert.equal(spec.transport, "http");
+  assert.equal(spec.url, `${base}/mcp`);
+  assert.equal(spec.headers, undefined);
+  assert.ok(spec.oauth);
+  assert.ok(!saved.includes("fixture-oauth-token"));
+  const store = await OAuthStore.open(directory, spec.url, spec.oauth.scope, spec.oauth.profile, spec.oauth.trustedOrigins);
+  const provider = await StoredOAuthProvider.create(store, { redirectUrl: "http://127.0.0.1/callback", onAuthorization: () => {} });
+  assert.equal((await provider.tokens())?.access_token, "fixture-oauth-token");
+  assert.equal(await readFile(join(f.scopes[1].dir, "gateway.yaml"), "utf8"), f.original);
+  assert.deepEqual(config.policy.allow, [{ server: "same", tool: "read" }]);
 });
 
 test("stale confirmation, cross-scope confirmation, reused previews and failed activation are safe", async t => {
@@ -151,7 +214,7 @@ test("real-listener confirmation restores online/offline state after activation 
     t.after(async () => { const closed = once(manager.server, "close"); manager.server.closeAllConnections(); manager.server.close(); await closed; });
     const headers = { Authorization: "Bearer " + manager.url.hash.slice(1), Origin: manager.origin, "Content-Type": "application/json" };
     const version = (await connectionInventory(scope)).version;
-    const previewResponse = await fetch(manager.origin + "/api/connections/0/preview", { method: "POST", headers, body: JSON.stringify({ version, operation: "edit", name: "same", url: "https://example.com/changed" }) });
+    const previewResponse = await fetch(manager.origin + "/api/connections/0/preview", { method: "POST", headers, body: JSON.stringify({ version, operation: "edit", name: "same", authentication: { mode: "none" }, url: "https://example.com/changed" }) });
     assert.equal(previewResponse.status, 200);
     const preview = await previewResponse.json();
     const confirmed = await fetch(manager.origin + "/api/connections/0/confirm", { method: "POST", headers, body: JSON.stringify({ preview: preview.preview }) });
