@@ -2,6 +2,35 @@
 
 A minimal single-user local MCP gateway. It connects configured stdio or Streamable HTTP upstreams and offers a discovery interface, a native tool proxy, and an opt-in gated `execute` tool that runs agent JavaScript in a hardened one-shot QuickJS container. This is not a production security boundary: there is no authentication, multitenancy, persistence, or remote deployment support, and any local process able to connect can call tools. Only connect trusted upstreams and clients. See [security model](docs/security-model.md) for the exact supported profile and residual risks.
 
+## Install
+
+Requires Node.js 22+ and npm. The `fs-ext` native dependency may require a C/C++ toolchain and Python for `node-gyp`. Managed setup and optional Code Mode also require Docker on the supported sandbox profile.
+
+**GitHub Releases:** install the `.tgz` attached to a [versioned release](https://github.com/nvt-ak/kz-codemode/releases). For a private repository, download the asset from GitHub first, then install the local file.
+
+```sh
+npm install -g https://github.com/nvt-ak/kz-codemode/releases/download/v0.1.0/nvt-ak-kz-codemode-0.1.0.tgz
+kz-codemode --help
+```
+
+**GitHub Packages:** configure `@nvt-ak` in your user `~/.npmrc`, with a GitHub personal access token (classic) that has `read:packages` and access to the package. Set `NODE_AUTH_TOKEN` in the shell; keep the token out of the repository.
+
+```ini
+@nvt-ak:registry=https://npm.pkg.github.com
+//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}
+```
+
+```sh
+npm install -g @nvt-ak/kz-codemode@0.1.0
+kz-codemode --help
+```
+
+### Cut a release
+
+1. Set `version` in `package.json` and add the matching dated `## [X.Y.Z] - YYYY-MM-DD` section in [CHANGELOG.md](CHANGELOG.md). Commit both before tagging.
+2. Push the commit, then create and push a matching tag, for example `git tag -a v0.1.0 -m v0.1.0` followed by `git push origin v0.1.0`. A branch push alone does not publish.
+3. The [release workflow](.github/workflows/release.yml) checks the tag and changelog, builds and verifies an installation from the npm tarball, then publishes that tarball to GitHub Packages and attaches it to GitHub Releases. Release notes come from the matching changelog section.
+
 ## Managed setup
 
 Interactive selection (requires a terminal):
@@ -64,12 +93,10 @@ the upstream. The acknowledgment confirms that providers and editors are closed;
 it cannot enforce that condition. Without explicit approvals, an interactive terminal can
 prompt for them. `--port` selects the first local port (default 20219); each
 scope uses a successive port. Dry-run does not start upstreams or change files.
-After building and installing a new CLI version, update the managed release and
-restart its gateways without re-running migration:
+After installing a new CLI version from either source above, update the managed
+release and restart its gateways without re-running migration:
 
 ```sh
-pnpm run build
-npm install -g .
 kz-codemode update
 kz-codemode doctor
 ```

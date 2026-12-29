@@ -1,0 +1,80 @@
+name: Publish release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  pack:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --global pnpm@12.31.0
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Pack and smoke-test the distributable
+        run: npm run release:pack -- "$GITHUB_REF_NAME" release-artifacts
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-artifacts
+          path: release-artifacts/
+          if-no-files-found: error
+
+  publish:
+    needs: pack
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          registry-url: https://npm.pkg.github.com
+          scope: '@nvt-ak'
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-artifacts
+          path: release-artifacts
+      - name: Publish to GitHub Packages
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          tarball="release-artifacts/nvt-ak-kz-codemode-$version.tgz"
+          if ! npm publish "$tarball" --ignore-scripts; then
+            # A rerun may follow a successful publish and a failed release upload.
+            # Continue only if the immutable registry version contains these same bytes.
+            expected="sha512-$(openssl dgst -sha512 -binary "$tarball" | openssl base64 -A)"
+            actual=$(npm view "@nvt-ak/kz-codemode@$version" dist.integrity)
+            test "$actual" = "$expected"
+          fi
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          tarball="release-artifacts/nvt-ak-kz-codemode-$version.tgz"
+          if gh release view "$GITHUB_REF_NAME" --json url >/dev/null 2>&1; then
+            # Do not replace an existing asset if a tag is repointed.
+            gh release download "$GITHUB_REF_NAME" --pattern "${tarball##*/}" --output released.tgz
+            cmp "$tarball" released.tgz
+          else
+            gh release create "$GITHUB_REF_NAME" "$tarball" --verify-tag \
+              --title "$GITHUB_REF_NAME" --notes-file release-artifacts/release-notes.md
+          fi

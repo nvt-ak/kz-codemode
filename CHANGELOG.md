@@ -1,0 +1,31 @@
+# Changelog
+
+User-visible changes are recorded here by release. Versions follow [Semantic Versioning](https://semver.org/).
+
+## [0.1.0] - 2026-12-29
+
+First packaged release. Includes the local MCP gateway, managed client migration and connection editor, and experimental Code Mode.
+
+### Added
+
+- Local Streamable HTTP gateway for upstream stdio and HTTP MCP servers. `search` and `describe` expose the catalog and upstream schemas; native proxy mode preserves upstream result envelopes.
+- Exact tool allowlists with default-deny behavior, scope-aware managed policies, and fail-closed reload on invalid configuration. Catalog refresh publishes a complete snapshot or keeps the previous one. Upstream discovery has a configurable timeout.
+- Experimental `execute` for JavaScript orchestration through QuickJS in a one-shot Docker sandbox. Includes permission preflight and dispatch checks, per-call and execution limits, bounded results, and structured traces and error details. Native proxy remains available when the sandbox is disabled.
+- Read-only configuration preview and managed migration of discovered client configurations. Interactive setup selects scopes and tool permissions, previews changes, and validates approved probe arguments before cutover. `doctor` checks readiness and `rollback` restores unchanged originals while preserving external edits as conflicts.
+- Managed OAuth for HTTP upstreams. Operator-configured trust lists restrict origins; credential storage is scoped to the resource, profile and trust configuration. Managed setup validates the sandbox profile and pins the runtime snapshot and image.
+- `kz-codemode update` upgrades all managed gateways without repeating migration or rewriting policy or credentials. Failed cutover restores previous runtimes where recovery succeeds.
+- Local `kz-codemode manage` editor for tool permissions and scoped MCP connection inventory, with create, edit and remove workflows. Connection changes are revision-bound and restart/recovery is transactional for the affected scope. Manager and API improvements make connection state and controls easier to use.
+- Versioned npm CLI package (`@nvt-ak/kz-codemode`) in GitHub Packages and the same installable tarball in GitHub Releases. The tag workflow requires a matching package version and changelog, and smoke-tests the CLI and its managed runtime snapshot before publishing.
+
+### Fixed
+
+- Catalog and execution dispatch now use consistent tool resolution and permission checks when catalog state changes. Container shutdown and cleanup handle failed or interrupted executions without an unsafe fallback.
+- Managed setup handles duplicate source paths and unsupported mappings, improves probe and timeout diagnostics, and preserves rollback state when migration or gateway startup fails.
+- Manager validates the selected scope and revision before writing connections and does not report restoration until ambiguous shutdowns are reconciled.
+- CLI help and setup diagnostics are clearer; sandbox failures report structured details without requiring a separate fixture install for tests.
+
+### Limitations
+
+- Local, single-user operation only. No authentication on the gateway or manager, remote deployment support, or multi-tenant isolation.
+- `execute` remains experimental and opt-in, limited to the verified Docker/Linux arm64 QuickJS profile. Compatibility and correctness gates passed for the documented profile, but benchmark targets for round trips and token savings were not met. See the [release decision](https://github.com/nvt-ak/kz-codemode/blob/v0.1.0/docs/release-checklist.md).
+- Requires Node.js 22+. Installing `fs-ext` may require native build tools. Managed setup and Code Mode require Docker; native proxy mode can run without it.

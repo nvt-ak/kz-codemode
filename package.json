@@ -1,7 +1,23 @@
 {
-  "name": "kz-codemode",
+  "name": "@nvt-ak/kz-codemode",
   "version": "0.1.0",
-  "private": true,
+  "description": "Single-user local MCP gateway with optional sandboxed Code Mode",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nvt-ak/kz-codemode.git"
+  },
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com"
+  },
+  "files": [
+    "dist",
+    "!dist/**/*.test.js",
+    "sandbox/Dockerfile",
+    "sandbox/package.json",
+    "sandbox/package-lock.json",
+    "sandbox/runner.js",
+    "CHANGELOG.md"
+  ],
   "type": "module",
   "bin": {
     "kz-codemode": "dist/cli.js"
@@ -12,6 +28,7 @@
     "test": "npm run test:setup && npm run build && node --test \"dist/**/*.test.js\"",
     "bench:test": "node --test bench/stats.test.mjs bench/rubric.test.mjs bench/tokenize.test.mjs bench/transcript.test.mjs bench/report.test.mjs",
     "bench:model-free": "node bench/runner-model-free.mjs",
+    "release:pack": "node scripts/pack-release.mjs",
     "start": "node dist/cli.js"
   },
   "engines": {
