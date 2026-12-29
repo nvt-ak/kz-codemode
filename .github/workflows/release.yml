@@ -12,6 +12,11 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  sandbox:
+    uses: ./.github/workflows/sandbox-ubuntu.yml
+    permissions:
+      contents: read
+
   pack:
     runs-on: ubuntu-latest
     permissions:
@@ -33,7 +38,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: pack
+    needs: [pack, sandbox]
     runs-on: ubuntu-latest
     permissions:
       contents: write

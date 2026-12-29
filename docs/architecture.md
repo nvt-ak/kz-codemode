@@ -14,4 +14,4 @@ Trạng thái phát hành (T10): `execute` là experimental opt-in trên profile
 
 ## Chưa hỗ trợ
 
-Hỗ trợ đa người dùng/remote, auth inbound, resource/prompt proxy và profile ngoài `linux/arm64` đã verify. Không suy ra các bảo đảm đó từ prototype này.
+Hỗ trợ đa người dùng/remote, auth inbound, resource/prompt proxy và profile Docker ngoài `linux/arm64` hoặc `linux/amd64`. Không suy ra các bảo đảm đó từ prototype này.

@@ -16,6 +16,7 @@ First packaged release. Includes the local MCP gateway, managed client migration
 - `kz-codemode update` upgrades all managed gateways without repeating migration or rewriting policy or credentials. Failed cutover restores previous runtimes where recovery succeeds.
 - Local `kz-codemode manage` editor for tool permissions and scoped MCP connection inventory, with create, edit and remove workflows. Connection changes are revision-bound and restart/recovery is transactional for the affected scope. Manager and API improvements make connection state and controls easier to use.
 - Versioned npm CLI package (`@nvt-ak/kz-codemode`) in GitHub Packages and the same installable tarball in GitHub Releases. The tag workflow requires a matching package version and changelog, and smoke-tests the CLI and its managed runtime snapshot before publishing.
+- Docker sandbox support on Ubuntu 24.04 x86-64 (`linux/amd64`), alongside `linux/arm64`, without relaxing isolation. Tagged releases require the real Ubuntu Docker isolation tests to pass.
 
 ### Fixed
 
@@ -27,5 +28,5 @@ First packaged release. Includes the local MCP gateway, managed client migration
 ### Limitations
 
 - Local, single-user operation only. No authentication on the gateway or manager, remote deployment support, or multi-tenant isolation.
-- `execute` remains experimental and opt-in, limited to the verified Docker/Linux arm64 QuickJS profile. Compatibility and correctness gates passed for the documented profile, but benchmark targets for round trips and token savings were not met. See the [release decision](https://github.com/nvt-ak/kz-codemode/blob/v0.1.0/docs/release-checklist.md).
+- `execute` remains experimental and opt-in. Only native Linux Docker `arm64` and `amd64` images with a passing startup probe are accepted. The historical arm64 benchmark missed its round-trip and token-savings targets; see the [release decision](https://github.com/nvt-ak/kz-codemode/blob/v0.1.0/docs/release-checklist.md).
 - Requires Node.js 22+. Installing `fs-ext` may require native build tools. Managed setup and Code Mode require Docker; native proxy mode can run without it.

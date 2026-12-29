@@ -1,0 +1,29 @@
+name: Sandbox on Ubuntu
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  docker:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --global pnpm@12.31.0
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: docker build -t kz-codemode-sandbox:ci sandbox/
+      - name: Verify the native AMD64 isolation profile
+        env:
+          KZ_RUN_CONTAINER_TESTS: '1'
+          KZ_SANDBOX_IMAGE: kz-codemode-sandbox:ci
+          KZ_TEST_SANDBOX_PLATFORM: linux/amd64
+        run: node --test dist/execution/isolation-gate.test.js

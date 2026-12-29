@@ -22,17 +22,21 @@ Child environment và thời hạn request được giới hạn như [configura
 - **Docker daemon & IPC:** Container ownership gắn `kz-codemode.owner` (32-byte random hex) và `kz-codemode.sandbox=true`; `ContainerLifecycle` chỉ xóa container thuộc sở hữu và `discover()` chỉ đọc. Host dùng `options.executionId` chuẩn và giới hạn `1MB` stdout/stderr lũy kế.
 - **Upstream output:** Kết quả upstream được validate an toàn, đếm byte theo UTF-8/aggregate quota và redact khỏi trace/warnings.
 
-### Supported Host Profile (Verified 2026-12-12)
+### Supported Docker profiles
+
+The gate accepts native `linux/arm64` and `linux/amd64` with matching Docker daemon and image architectures. The Docker flags, image ID checks, start probe and cleanup verification are the same for both. GitHub Actions runs the real Docker isolation tests on Ubuntu 24.04 x86-64 before publishing tagged packages.
+
+#### ARM64 evidence (verified 2026-12-12)
 
 - **Profile ID:** `docker-linux-arm64-quickjs-0.32.0` (`src/execution/profile-gate.ts`, `verifyIsolationProfileGate()`)
 - **Host / Daemon:** macOS `Darwin 27.0.0` (`arm64`), Node `v22.23.4`, Docker Server `29.8.2` (`linux/arm64`, OrbStack)
 - **Base image digest:** `node@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498`
 - **Sandbox image:** `kz-codemode-sandbox:latest` (`sha256:52e21793a622baa4fd8c862ae0a8799d9edb4acbab4cc15ff7051f2cd71df6eb` tại thời điểm cập nhật T07; rebuild từ `sandbox/` sau khi sửa `runner.js` sẽ đổi ID), `quickjs-emscripten` `0.32.0` (MIT)
-- **Fail-closed:** Profile ngoài danh sách (`linux/amd64`, Windows, daemon không kết nối được, image ID mismatch, hoặc flag probe fail) bị từ chối với `{ approved: false }`.
+- **Fail-closed:** Daemon không kết nối được, platform không hỗ trợ, image khác kiến trúc daemon, image ID không khớp hoặc probe thất bại đều trả `{ approved: false }`.
 
 ### Residual Risks
 
 - QuickJS/WASM và Docker container không loại bỏ hoàn toàn rủi ro lỗ hổng zero-day trong V8/Node/QuickJS/Linux kernel hoặc Docker Desktop/OrbStack VM boundary.
-- Bằng chứng hiện tại chỉ áp dụng cho local single-user trust model trên profile `linux/arm64` đã kiểm thử, không phải chứng nhận production multi-tenant.
+- Bằng chứng T06 áp dụng cho profile `linux/arm64` đã kiểm thử. Cả hai profile chỉ dành cho local single-user; test isolation không phải chứng nhận production multi-tenant.
 - `execute` chỉ được đăng ký trong `tools/list` khi gate đạt tại startup; gọi trực tiếp khi gate không đạt sẽ fail closed và không chạy code. Mọi dispatch từ sandbox đi qua `CapabilityBroker`, nơi policy hiện tại được kiểm tra ngay trước khi gọi upstream với đúng tên tool đã kiểm tra.
 - Container không giữ credential, network hay socket của gateway nên một gateway bị SIGKILL không để lại reusable authority; container labeled còn sót của instance cũ được phát hiện read-only lúc khởi động (`orphanedSandboxContainers`) và chỉ được người vận hành xóa thủ công sau khi xác minh (xem [operations](operations.md)) — gateway không tự động xóa container của instance trước.

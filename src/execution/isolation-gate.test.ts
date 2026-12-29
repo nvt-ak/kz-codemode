@@ -31,14 +31,49 @@ const realTest = (name: string, fn: () => Promise<void>) =>
 const validImageId = `sha256:${"a".repeat(64)}`;
 const validContainerId = "b".repeat(64);
 
+for (const [daemonArch, imageArch, expectedPlatform] of [
+  ["x86_64", "amd64", "linux/amd64"],
+  ["aarch64", "arm64", "linux/arm64"],
+  ["x86_64", "arm64", undefined],
+  ["aarch64", "amd64", undefined],
+] as const) {
+  test(`profile gate checks daemon ${daemonArch} against image ${imageArch}`, async () => {
+    const expected = { code: 0, stdout: "", stderr: "" };
+    const command: DockerCommand = async (args) => {
+      switch (args[0]) {
+        case "info": return { ...expected, stdout: `29.8.2|linux|${daemonArch}` };
+        case "image": return { ...expected, stdout: args.includes("{{.Id}}") ? validImageId : `linux|${imageArch}` };
+        case "create":
+          assert.ok(expectedPlatform, "A foreign image must not reach the probe");
+          return { ...expected, stdout: validContainerId };
+        case "inspect": return { code: 1, stdout: "", stderr: "No such container" };
+        default: return expected;
+      }
+    };
+    const result = await verifyIsolationProfileGate({ image, dockerCommand: command });
+    if (expectedPlatform) {
+      assert.deepEqual(result, {
+        approved: true,
+        profileId: `docker-${expectedPlatform.replace("/", "-")}-quickjs-0.32.0`,
+        imageId: validImageId,
+        platform: expectedPlatform,
+        serverVersion: "29.8.2",
+      });
+    } else {
+      assert.equal(result.approved, false);
+      if (!result.approved) assert.match(result.reason, /Unsupported host\/image profile/);
+    }
+  });
+}
+
 test("profile gate fails closed on unsupported OS/arch", async () => {
   const command: DockerCommand = async (args) => {
     if (args[0] === "info")
-      return { code: 0, stdout: "29.8.2|linux|amd64", stderr: "" };
+      return { code: 0, stdout: "29.8.2|linux|s390x", stderr: "" };
     if (args[0] === "image" && args[1] === "inspect") {
       if (args.includes("{{.Id}}"))
         return { code: 0, stdout: validImageId, stderr: "" };
-      return { code: 0, stdout: "linux|amd64", stderr: "" };
+      return { code: 0, stdout: "linux|s390x", stderr: "" };
     }
     return { code: 0, stdout: "", stderr: "" };
   };
@@ -220,7 +255,8 @@ realTest(
     const approved = await verifyIsolationProfileGate({ image });
     assert.equal(approved.approved, true, JSON.stringify(approved));
     if (approved.approved) {
-      assert.equal(approved.platform, "linux/arm64");
+      const expectedPlatform = process.env.KZ_TEST_SANDBOX_PLATFORM;
+      if (expectedPlatform) assert.equal(approved.platform, expectedPlatform);
       const mismatched = await verifyIsolationProfileGate({
         image,
         expectedImageId: `sha256:${"0".repeat(64)}`,

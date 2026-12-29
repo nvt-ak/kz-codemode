@@ -29,7 +29,7 @@ kz-codemode --help
 
 1. Set `version` in `package.json` and add the matching dated `## [X.Y.Z] - YYYY-MM-DD` section in [CHANGELOG.md](CHANGELOG.md). Commit both before tagging.
 2. Push the commit, then create and push a matching tag, for example `git tag -a v0.1.0 -m v0.1.0` followed by `git push origin v0.1.0`. A branch push alone does not publish.
-3. The [release workflow](.github/workflows/release.yml) checks the tag and changelog, builds and verifies an installation from the npm tarball, then publishes that tarball to GitHub Packages and attaches it to GitHub Releases. Release notes come from the matching changelog section.
+3. The [release workflow](.github/workflows/release.yml) checks the tag and changelog, verifies an installation from the npm tarball, and runs the real Docker isolation tests on Ubuntu 24.04 x86-64. When both checks pass, it publishes the same tarball to GitHub Packages and GitHub Releases. Release notes come from the matching changelog section.
 
 ## Managed setup
 
@@ -231,7 +231,7 @@ The listener binds `127.0.0.1:20219` (override port with `--port`). It validates
 
 ## Code execution (opt-in, gated)
 
-`execute` is registered only when the operator sets `KZ_SANDBOX_IMAGE` (and optionally pins `KZ_SANDBOX_IMAGE_ID`) and the isolation profile gate passes at startup (supported profile: Docker `linux/arm64` with the hardened container flags verified by a live probe). Without a configured image or a passing gate, `execute` is omitted from discovery, direct calls fail closed, and code is never run without isolation — there is no fallback. Build the image from `sandbox/` (pinned `node` base digest and `quickjs-emscripten` 0.32.0):
+`execute` is registered only when the operator sets `KZ_SANDBOX_IMAGE` (and optionally pins `KZ_SANDBOX_IMAGE_ID`) and the isolation gate passes a live probe at startup. Docker Engine on Ubuntu 24.04 x86-64 uses the `linux/amd64` profile; the `linux/arm64` profile remains supported. The Linux Docker daemon and image must use the same architecture. Without a configured image or a passing gate, `execute` is omitted from discovery, direct calls fail closed, and code is never run without isolation — there is no fallback. Build the native image from `sandbox/` (pinned `node` base digest and `quickjs-emscripten` 0.32.0):
 
 ```sh
 docker build -t kz-codemode-sandbox:latest sandbox/

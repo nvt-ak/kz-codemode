@@ -5,7 +5,7 @@ import { probeProfile } from "./container-profile.js";
 export type ApprovedSandboxProfile = Readonly<{
   id: string;
   containerOs: "linux";
-  containerArch: "arm64";
+  containerArch: "arm64" | "amd64";
   quickjsVersion: string;
   baseImageDigest: string;
 }>;
@@ -15,6 +15,14 @@ export const APPROVED_SANDBOX_PROFILES: readonly ApprovedSandboxProfile[] = [
     id: "docker-linux-arm64-quickjs-0.32.0",
     containerOs: "linux",
     containerArch: "arm64",
+    quickjsVersion: "0.32.0",
+    baseImageDigest:
+      "sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498",
+  },
+  {
+    id: "docker-linux-amd64-quickjs-0.32.0",
+    containerOs: "linux",
+    containerArch: "amd64",
     quickjsVersion: "0.32.0",
     baseImageDigest:
       "sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498",
