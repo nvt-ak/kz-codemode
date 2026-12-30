@@ -63,7 +63,8 @@ Replace the example server, tool and arguments with a safe probe for your config
 | Command | What it does |
 | --- | --- |
 | `kz-codemode manage` | Opens the local browser editor at `http://127.0.0.1:20218`. Add or edit connections, pause a server, or change permissions for individual tools. Review **Pending changes** and select **Save / Apply**. |
-| `kz-codemode doctor` | Checks managed configuration and gateway readiness. |
+| `kz-codemode doctor` | Reports MCP client configuration and each managed gateway’s readiness separately. Exits nonzero if a check fails. Missing OAuth credentials are reported as warnings. |
+| `kz-codemode restart` | Restarts registered managed gateways using the currently installed runtime, even if client configuration has changed. Does not rediscover or rewrite client configuration. Reconnect clients afterward. |
 | `kz-codemode update` | Rolls out the newly installed CLI version to managed gateways without migrating client files again. Keeps configuration, permissions, and credentials. Reconnect clients afterward. |
 | `kz-codemode rollback` | Stops managed gateways and restores backed-up originals. Close clients first; external edits are preserved as conflicts rather than overwritten. |
 

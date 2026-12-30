@@ -19,6 +19,7 @@ import {
   doctor,
   managedDirectory,
   parseSetupArguments,
+  restart,
   rollback,
   serveManaged,
   setup,
@@ -151,6 +152,7 @@ Commands:
   update
   manage
   doctor
+  restart
   rollback
 
   config validate --input PATH
@@ -174,9 +176,10 @@ Commands:
     await update(managedDirectory());
     return;
   }
-  if (args[0] === "doctor" || args[0] === "rollback") {
+  if (args[0] === "doctor" || args[0] === "restart" || args[0] === "rollback") {
     if (args.length !== 1) throw new Error("Unexpected options");
     if (args[0] === "doctor") await doctor(managedDirectory());
+    else if (args[0] === "restart") await restart(managedDirectory());
     else await rollback(managedDirectory());
     return;
   }
@@ -262,6 +265,7 @@ main(process.argv.slice(2)).catch((error: unknown) => {
     process.argv[2] === "setup" ||
     process.argv[2] === "manage" ||
     process.argv[2] === "doctor" ||
+    process.argv[2] === "restart" ||
     process.argv[2] === "rollback"
   ) {
     console.error(

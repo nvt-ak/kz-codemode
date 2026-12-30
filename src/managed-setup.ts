@@ -623,6 +623,19 @@ async function prepare(
     throw failure;
   }
 }
+function connectionRefused(error: unknown): boolean {
+  return error instanceof TypeError &&
+    (error.cause as NodeJS.ErrnoException | undefined)?.code === "ECONNREFUSED";
+}
+
+async function verifyRuntimeRelease(runtime: Runtime, verify = verifyRelease) {
+  const { release, releaseDigest, nodeAbi } = runtime;
+  if (!release || !releaseDigest || !nodeAbi)
+    throw new ManagedError("Managed runtime release metadata missing; rebuild and reinstall the managed release");
+  await verify(release, releaseDigest, nodeAbi);
+  return release;
+}
+
 export async function ensureRuntime(
   dir: string,
   launch = spawn,
@@ -644,6 +657,7 @@ export async function ensureRuntime(
       `http://127.0.0.1:${runtime.port}/_managed/health`,
       {
         headers: { authorization: `Bearer ${runtime.token}` },
+        redirect: "error",
         signal: AbortSignal.timeout(2000),
       },
     );
@@ -653,28 +667,19 @@ export async function ensureRuntime(
       );
     return;
   } catch (error) {
-    if (
-      !(error instanceof TypeError) ||
-      (error.cause as NodeJS.ErrnoException | undefined)?.code !==
-        "ECONNREFUSED"
-    )
-      throw error;
+    if (!connectionRefused(error)) throw error;
   }
   const desired = JSON.parse(
     await readFile(join(dir, "desired.json"), "utf8"),
   ) as Runtime;
   if (!desired.generation || desired.token !== runtime.token)
     throw new Error("Managed runtime ownership mismatch");
-  if (!desired.release || !desired.releaseDigest || !desired.nodeAbi)
-    throw new Error(
-      "Managed runtime release metadata missing; rebuild and reinstall the managed release",
-    );
-  await verify(desired.release, desired.releaseDigest, desired.nodeAbi);
+  const release = await verifyRuntimeRelease(desired, verify);
   await rm(path, { force: true });
   await rm(join(dir, `ready-${runtime.token}`), { force: true });
   const child = launch(
     process.execPath,
-    [join(desired.release, "dist/cli.js"), "managed-serve", "--runtime", dir],
+    [join(release, "dist/cli.js"), "managed-serve", "--runtime", dir],
     { detached: true, stdio: ["pipe", "ignore", "ignore"] },
   );
   if (!child.pid) throw new Error("Unable to relaunch managed gateway");
@@ -688,10 +693,12 @@ export async function ensureRuntime(
           `http://127.0.0.1:${runtime.port}/_managed/health`,
           {
             headers: { authorization: `Bearer ${runtime.token}` },
+            redirect: "error",
             signal: AbortSignal.timeout(Math.min(500, Math.max(1, deadline - Date.now()))),
           },
         );
-        if (health.status === 204) return;
+        if (health.status === 204 &&
+            await readFile(join(dir, `ready-${runtime.token}`), "utf8") === String(child.pid)) return;
       } catch {
         /* wait for managed listener */
       }
@@ -717,32 +724,31 @@ async function stop(runtime: Runtime) {
     {
       method: "POST",
       headers: { authorization: `Bearer ${runtime.token}` },
+      redirect: "error",
       signal: AbortSignal.timeout(3000),
     },
   );
   if (response.status !== 204)
-    throw new Error(
-      "Managed gateway ownership could not be verified; refusing shutdown",
-    );
+    throw new ManagedError("Managed gateway ownership could not be verified; refusing shutdown");
   for (let i = 0; i < 100; i++) {
     try {
       const health = await fetch(
         `http://127.0.0.1:${runtime.port}/_managed/health`,
         {
           headers: { authorization: `Bearer ${runtime.token}` },
+          redirect: "error",
           signal: AbortSignal.timeout(500),
         },
       );
       if (health.status !== 204)
         throw new Error("Managed gateway ownership changed during shutdown");
     } catch (error) {
-      if (
-        error instanceof TypeError &&
-        (error.cause as NodeJS.ErrnoException | undefined)?.code ===
-          "ECONNREFUSED"
-      )
-        return;
-      throw error;
+      if (connectionRefused(error)) return;
+      // The server can close a pooled socket after acknowledging shutdown.
+      // Keep checking until a new connection is refused or ownership changes.
+      const code = (error as { cause?: { code?: string } }).cause?.code;
+      if (!(error instanceof TypeError) || (code !== "ECONNRESET" && code !== "UND_ERR_SOCKET"))
+        throw error;
     }
     await delay(50);
   }
@@ -1192,18 +1198,19 @@ async function checkScope(dir: string) {
   const runtime = JSON.parse(
     await readFile(join(dir, "runtime.json"), "utf8"),
   ) as Runtime;
-  const marker = await readFile(join(dir, `ready-${runtime.token}`), "utf8");
-  if (marker !== String(runtime.pid))
-    throw new Error("Managed gateway readiness marker mismatch");
   const health = await fetch(
     `http://127.0.0.1:${runtime.port}/_managed/health`,
     {
       headers: { authorization: `Bearer ${runtime.token}` },
+      redirect: "error",
       signal: AbortSignal.timeout(3000),
     },
   );
   if (health.status !== 204)
-    throw new Error("Managed gateway ownership could not be verified");
+    throw new ManagedError("Managed gateway ownership could not be verified");
+  const marker = await readFile(join(dir, `ready-${runtime.token}`), "utf8");
+  if (marker !== String(runtime.pid))
+    throw new ManagedError("Managed gateway readiness marker mismatch");
   const config = await loadConfig(join(dir, "gateway.yaml"));
   if (config.policy.revision && health.headers.get("x-kz-policy-version") !== createPolicySnapshot(config.policy).version)
     throw new ManagedError("Managed live policy does not match the stored policy");
@@ -1214,51 +1221,147 @@ async function checkScope(dir: string) {
     undefined,
     runtime.providerToken,
   );
+  return config;
 }
+
+async function registeredScopes(dir: string): Promise<string[]> {
+  const { scopes } = JSON.parse(await readFile(join(dir, "preparation.json"), "utf8")) as {
+    scopes: { dir: string }[];
+  };
+  if (!scopes.length) throw new ManagedError("No managed gateway scopes are registered");
+  return scopes.map(scope => scope.dir);
+}
+
 async function checkManaged(dir: string) {
   await verifyActiveMigration(dir);
-  const record = JSON.parse(
-    await readFile(join(dir, "preparation.json"), "utf8"),
-  ) as { scopes: { dir: string }[] };
-  for (const scope of record.scopes) await checkScope(scope.dir);
+  for (const scope of await registeredScopes(dir)) await checkScope(scope);
 }
-export async function doctor(dir: string) {
-  await withMigrationLock(dir, () => checkManaged(dir));
-  const record = JSON.parse(
-    await readFile(join(dir, "preparation.json"), "utf8"),
-  ) as { scopes: { dir: string }[] };
-  for (const scope of record.scopes) {
-    const config = await loadConfig(join(scope.dir, "gateway.yaml"));
-    for (const [name, spec] of Object.entries(config.servers)) {
-      if (spec.transport !== "http" || !spec.oauth) continue;
-      let present = false;
+
+export async function doctor(dir: string, report = console.log) {
+  await withMigrationLock(dir, async () => {
+    let failed = false;
+    async function check<T>(label: string, action: () => Promise<T>, reportSuccess = true): Promise<T | undefined> {
       try {
-        const directory = oauthDefaultDirectory();
-        await lstat(directory);
-        const store = await OAuthStore.open(
-          directory,
-          spec.url,
-          spec.oauth.scope,
-          spec.oauth.profile,
-          spec.oauth.trustedOrigins,
-        );
-        const provider = await StoredOAuthProvider.create(store, {
-          redirectUrl: "http://127.0.0.1/callback",
-          onAuthorization: () => {
-            throw new Error("Interactive authorization forbidden");
-          },
-        });
-        present = !!(await provider.tokens());
+        const result = await action();
+        if (reportSuccess) report(`${label}: OK`);
+        return result;
+      } catch (error) {
+        failed = true;
+        const detail = connectionRefused(error)
+          ? "not listening (ECONNREFUSED)"
+          : error instanceof ManagedError ? error.message : "check failed; sensitive details suppressed";
+        report(`${label}: ${detail}`);
+      }
+    }
+    await check("MCP client configuration", () => verifyActiveMigration(dir));
+    const scopes = await check("Managed gateway registration", () => registeredScopes(dir));
+    for (const [index, scope] of (scopes ?? []).entries()) {
+      const label = `Gateway scope ${index + 1}`;
+      const config = await check(label, () => checkScope(scope));
+      if (config) await check(`${label} OAuth credential check`, () => reportOAuth(config, report), false);
+    }
+    if (failed) throw new ManagedError("Managed doctor found issues; see the checks above.");
+  });
+}
+
+async function reportOAuth(config: Config, report: (message: string) => void) {
+  for (const [name, spec] of Object.entries(config.servers)) {
+    if (spec.transport !== "http" || !spec.oauth) continue;
+    let present = false;
+    try {
+      const directory = oauthDefaultDirectory();
+      await lstat(directory);
+      const store = await OAuthStore.open(
+        directory,
+        spec.url,
+        spec.oauth.scope,
+        spec.oauth.profile,
+        spec.oauth.trustedOrigins,
+      );
+      const provider = await StoredOAuthProvider.create(store, {
+        redirectUrl: "http://127.0.0.1/callback",
+        onAuthorization: () => {
+          throw new Error("Interactive authorization forbidden");
+        },
+      });
+      present = !!(await provider.tokens());
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+    report(`OAuth ${name}: ${present ? "present" : "warning: reauth_required"}`);
+  }
+}
+
+function processExists(pid: number): boolean {
+  if (!Number.isSafeInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ESRCH") return false;
+    throw error;
+  }
+}
+
+export async function restart(
+  dir: string,
+  launch: typeof spawn = spawn,
+  verify = verifyRelease,
+) {
+  await withMigrationLock(dir, async () => {
+    if (await migrationState(dir) !== "active")
+      throw new ManagedError("Managed migration is not active; refusing restart");
+    const scopes = await registeredScopes(dir);
+    const runtimes = await Promise.all(scopes.map(async scope => {
+      const desired = JSON.parse(await readFile(join(scope, "desired.json"), "utf8")) as Runtime;
+      if (!desired.generation) throw new ManagedError("Managed runtime startup is not authorized");
+      await verifyRuntimeRelease(desired, verify);
+      // Do not stop an existing listener if its replacement configuration is invalid.
+      await loadConfig(join(scope, "gateway.yaml"));
+      try {
+        const runtime = JSON.parse(await readFile(join(scope, "runtime.json"), "utf8")) as Runtime;
+        if (runtime.token !== desired.token || runtime.port !== desired.port ||
+            runtime.generation !== desired.generation)
+          throw new ManagedError("Managed runtime ownership mismatch; refusing restart");
+        return runtime;
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+        return desired;
       }
-      console.log(`OAuth ${name}: ${present ? "present" : "reauth_required"}`);
+    }));
+    for (const [index, scope] of scopes.entries()) {
+      const runtime = runtimes[index];
+      let stopped = false;
+      try {
+        await stop(runtime);
+        stopped = true;
+      } catch (error) {
+        if (!connectionRefused(error)) throw error;
+      }
+      if (stopped || processExists(runtime.pid)) {
+        // A prior shutdown may have closed the listener but not removed its marker.
+        const marker = join(scope, `ready-${runtime.token}`);
+        const deadline = Date.now() + 3000;
+        for (;;) {
+          try {
+            await lstat(marker);
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code === "ENOENT") break;
+            throw error;
+          }
+          if (!processExists(runtime.pid) && runtime.pid > 0) break;
+          if (Date.now() >= deadline)
+            throw new ManagedError("Managed gateway stopped but readiness cleanup did not finish; retry restart");
+          await delay(50);
+        }
+      }
+      await ensureRuntime(scope, launch, verify);
+      await checkScope(scope);
     }
-  }
-  console.log(
-    "Managed gateway is ready; reconnect clients after any configuration change.",
-  );
+  });
+  console.log("Managed gateway restarted and ready. Reconnect MCP clients.");
 }
+
 /** Update installed runtime assets without migrating provider files or changing policy. */
 export async function update(
   dir: string,
@@ -1266,7 +1369,7 @@ export async function update(
     prepare?: typeof prepareSandbox;
     stop?: typeof stop;
     ensure?: typeof ensureRuntime;
-    check?: typeof checkScope;
+    check?: (dir: string) => Promise<void>;
   } = {},
 ) {
   await withMigrationLock(dir, async () => {

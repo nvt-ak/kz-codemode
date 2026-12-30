@@ -8,7 +8,7 @@ import { once } from "node:events";
 import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ensureRuntime, parseSetupArguments as parseArguments, probe, rollback, setup, startOwnedRuntime } from "./managed-setup.js";
+import { doctor, ensureRuntime, parseSetupArguments as parseArguments, probe, restart, rollback, setup, startOwnedRuntime } from "./managed-setup.js";
 
 function parseSetupArguments(args: string[], home?: string) {
   const options = parseArguments(args, home);
@@ -156,6 +156,89 @@ async function freePort() {
   const closed = once(server, "close"); server.close(); await closed;
   return address.port;
 }
+
+test("restart recovers a stopped gateway and replaces a live one despite provider drift", { timeout: 8000 }, async () => {
+  const root = await mkdtemp(join(tmpdir(), "managed-restart-"));
+  const scope = join(root, "scope");
+  const file = join(root, "provider");
+  const port = await freePort();
+  const desired = { version: 1, port, pid: 0, token: "control", providerToken: "provider", generation: "generation",
+    release: "fixture", releaseDigest: "fixture", nodeAbi: process.versions.modules };
+  let child: ChildProcess | undefined;
+  const launch: typeof spawn = (() => {
+    child = spawn(process.execPath, [join(process.cwd(), "dist/managed-lifecycle-fixture.js"), scope], {
+      stdio: ["pipe", "ignore", "ignore", "ipc"], env: { ...process.env, MANAGED_RESTART_FIXTURE: "1" },
+    });
+    return child;
+  }) as typeof spawn;
+  try {
+    await mkdir(scope);
+    await writeFile(file, "original");
+    await withMigrationLock(root, () => applyMigration(root, [
+      { path: file, original: "original", replacement: "managed", mode: 0o600 },
+    ]));
+    await writeFile(file, "user edit");
+    await writeFile(join(root, "preparation.json"), JSON.stringify({ scopes: [{ dir: scope }] }));
+    await writeFile(join(scope, "desired.json"), JSON.stringify(desired));
+    await writeFile(join(scope, "runtime.json"), JSON.stringify(desired));
+    await writeFile(join(scope, "gateway.yaml"), "{}");
+    const reports: string[] = [];
+    await assert.rejects(doctor(root, message => reports.push(message)), /Managed doctor found issues/);
+    assert.ok(reports.includes("Gateway scope 1: not listening (ECONNREFUSED)"));
+
+    const foreign = createHttpServer((_req, res) => res.writeHead(403).end());
+    foreign.listen(port, "127.0.0.1");
+    await once(foreign, "listening");
+    try {
+      await assert.rejects(restart(root, launch, async () => {}), /refusing shutdown/);
+      assert.equal(child, undefined);
+    } finally {
+      const closed = once(foreign, "close");
+      foreign.close();
+      await closed;
+    }
+
+    await restart(root, launch, async () => {});
+    const first = JSON.parse(await readFile(join(scope, "runtime.json"), "utf8"));
+    reports.length = 0;
+    await assert.rejects(doctor(root, message => reports.push(message)), /Managed doctor found issues/);
+    assert.ok(reports.includes("MCP client configuration: Managed provider configuration changed or is missing"));
+    assert.ok(reports.includes("Gateway scope 1: OK"));
+
+    assert.ok(child);
+    const oldExited = once(child, "exit");
+    await restart(root, launch, async () => {});
+    await oldExited;
+    const second = JSON.parse(await readFile(join(scope, "runtime.json"), "utf8"));
+    assert.equal(await readFile(join(scope, `ready-${desired.token}`), "utf8"), String(second.pid));
+    assert.notEqual(second.pid, first.pid);
+    assert.equal(second.providerToken, desired.providerToken);
+    assert.equal(second.port, port);
+    assert.ok(child);
+    const closing = once(child, "exit");
+    const listenerClosed = once(child, "message");
+    const response = await fetch(`http://127.0.0.1:${port}/_managed/shutdown`, {
+      headers: { authorization: "Bearer control" }, method: "POST",
+    });
+    assert.equal(response.status, 204);
+    const [event] = await listenerClosed;
+    assert.equal(event, "listener closed");
+    await restart(root, launch, async () => {});
+    await closing;
+    const replacement = JSON.parse(await readFile(join(scope, "runtime.json"), "utf8"));
+    assert.notEqual(replacement.pid, second.pid);
+    assert.equal(await readFile(join(scope, `ready-${desired.token}`), "utf8"), String(replacement.pid));
+    assert.equal(await readFile(file, "utf8"), "user edit");
+    assert.equal(await readFile(join(scope, "gateway.yaml"), "utf8"), "{}");
+  } finally {
+    if (child && child.exitCode === null && child.signalCode === null) {
+      const exited = once(child, "exit");
+      child.kill();
+      await exited;
+    }
+    await rm(root, { recursive: true, force: true });
+  }
+});
 
 test("revocation before claim prevents registration and startup", async () => {
   const dir = await mkdtemp(join(tmpdir(), "managed-revoke-before-"));

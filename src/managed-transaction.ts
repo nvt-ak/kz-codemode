@@ -301,7 +301,7 @@ export async function verifyActiveMigration(
   for (const entry of manifest.entries) {
     const value = await current(entry.path);
     if (value === null || hash(value) !== entry.after)
-      throw new Error(`Managed provider was edited: ${entry.path}`);
+      throw new ManagedError("Managed provider configuration changed or is missing");
   }
 }
 

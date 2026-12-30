@@ -344,7 +344,7 @@ test("rollback restores provider when runtime metadata is absent", async () => {
   }
 });
 
-test("doctor reports provider drift before checking runtime health", async () => {
+test("doctor reports provider drift and missing registration separately", async () => {
   const root = await mkdtemp(join(tmpdir(), "managed-doctor-drift-"));
   try {
     const dir = join(root, "state"),
@@ -362,7 +362,12 @@ test("doctor reports provider drift before checking runtime health", async () =>
       ]),
     );
     await writeFile(file, "user edit");
-    await assert.rejects(doctor(dir), /Managed provider was edited/);
+    const reports: string[] = [];
+    await assert.rejects(doctor(dir, message => reports.push(message)), /Managed doctor found issues/);
+    assert.deepEqual(reports, [
+      "MCP client configuration: Managed provider configuration changed or is missing",
+      "Managed gateway registration: check failed; sensitive details suppressed",
+    ]);
     assert.equal(await readFile(file, "utf8"), "user edit");
   } finally {
     await rm(root, { recursive: true, force: true });
