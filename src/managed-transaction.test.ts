@@ -63,6 +63,37 @@ for (const dryRun of [false, true]) {
   });
 }
 
+test("setup force rejects numeric precision drift without changing source, manifest or backups", async () => {
+  const home = await mkdtemp(join(tmpdir(), "force-precision-"));
+  try {
+    const path = await realpath(home).then(root => join(root, "mcp.json"));
+    const dir = join(home, "state");
+    const root = { unrelated: { counter: 1 }, mcpServers: {
+      "kz-codemode": { url: "http://127.0.0.1:20219/mcp" },
+    } };
+    await writeFile(path, "original");
+    await withMigrationLock(dir, () => applyMigration(dir, [
+      { path, original: "original", replacement: JSON.stringify(root, null, 2) + "\n", mode: 0o600 },
+    ], undefined, undefined, undefined, [path]));
+    const edited = JSON.stringify({ ...root, disabledServers: ["other"] }).replace('"counter":1', '"counter":1.0000000000000001');
+    await writeFile(path, edited);
+    const manifest = join(dir, "manifest.json"), backups = join(dir, "backups");
+    const baseline = await readFile(manifest, "utf8");
+    const backupNames = await readdir(backups);
+    const backup = await readFile(join(backups, "0.bak"), "utf8");
+    for (const dryRun of [false, true]) {
+      const options = parseArguments(["--source", path, "--force", "--acknowledge-closed-writers", ...(dryRun ? ["--dry-run"] : [])], home);
+      await assert.rejects(setup({ ...options, dir }), /cannot accept JSON numeric values that would lose precision/);
+      assert.equal(await readFile(path, "utf8"), edited);
+      assert.equal(await readFile(manifest, "utf8"), baseline);
+      assert.deepEqual(await readdir(backups), backupNames);
+      assert.equal(await readFile(join(backups, "0.bak"), "utf8"), backup);
+    }
+  } finally {
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
 for (const scenario of ["metadata", "repeat", "dry-run", "endpoint", "token", "disabled", "missing", "selection", "backup"]) {
   test(`force checksum acceptance: ${scenario}`, async () => {
     const home = await mkdtemp(join(tmpdir(), "force-checksum-"));
@@ -1210,7 +1241,7 @@ test("interactive setup approval uses a real terminal and cancellation leaves co
     const source = join(home, ".omp/agent/mcp.json");
     const original = JSON.stringify({ mcpServers: { a: { command: "node" } } });
     await writeFile(source, original);
-    const script = `set timeout 10\nspawn $env(NODE_BINARY) $env(CLI_PATH) setup\nexpect "Connect to configured MCP servers"\nsend "\\r"\nexpect eof\nset result [wait]\nexit [lindex $result 3]\n`;
+    const script = `set timeout 10\nspawn $env(NODE_BINARY) $env(CLI_PATH) setup\nexpect "Migrate which servers"\nsend "all\\r"\nexpect "Connect to configured MCP servers"\nsend "\\r"\nexpect eof\nset result [wait]\nexit [lindex $result 3]\n`;
     const result = spawnSync("/usr/bin/expect", ["-c", script], {
       encoding: "utf8",
       env: {

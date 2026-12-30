@@ -34,7 +34,7 @@ test("installed releases survive source removal and preserve prior fingerprints"
     await mkdir(join(home, ".omp/agent"), { recursive: true });
     const original = JSON.stringify({ mcpServers: { a: { command: "node" } } });
     await writeFile(provider, original);
-    const expectScript = `set timeout 10\nspawn $env(NODE_BINARY) $env(CLI_PATH) setup\nexpect "Connect to configured MCP servers"\nsend "\\r"\nexpect eof\nset result [wait]\nexit [lindex $result 3]\n`;
+    const expectScript = `set timeout 10\nspawn $env(NODE_BINARY) $env(CLI_PATH) setup\nexpect "Migrate which servers"\nsend "all\\r"\nexpect "Connect to configured MCP servers"\nsend "\\r"\nexpect eof\nset result [wait]\nexit [lindex $result 3]\n`;
     const tty = spawnSync("/usr/bin/expect", ["-c", expectScript], { encoding: "utf8", env: { ...process.env, HOME: home, XDG_CONFIG_HOME: join(home, "config"), NODE_BINARY: process.execPath, CLI_PATH: entry } });
     assert.match(tty.stdout, /Connect to configured MCP servers/, tty.stderr);
     assert.notEqual(tty.status, 0, tty.stdout);

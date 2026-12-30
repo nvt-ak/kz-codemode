@@ -49,10 +49,9 @@ test("CLI source errors suppress malicious input and help documents selection", 
     assert.doesNotMatch(run.stderr + run.stdout, /SECRET_PARSE_TOKEN/);
     await writeFile(source, JSON.stringify({ mcpServers: { "evil\nname": { command: "node", forbidden: "SECRET_VALUE" } } }));
     const invalid = spawnSync(process.execPath, [cli.pathname, "setup", "--dry-run", "--source", source], { encoding: "utf8", env: { ...process.env, HOME: home, XDG_CONFIG_HOME: join(home, "config") } });
-    assert.match(invalid.stderr, /unsupported fields/);
-    assert.match(invalid.stderr, /"field":"forbidden"/);
-    assert.match(invalid.stderr, /"server":"evil\\nname"/);
-    assert.doesNotMatch(invalid.stderr, /SECRET_VALUE/);
+    assert.equal(invalid.status, 0, invalid.stderr);
+    assert.match(invalid.stdout, /Retain .*"evil\\nname"\]: unsupported fields \["forbidden"\]/);
+    assert.doesNotMatch(invalid.stderr + invalid.stdout, /SECRET_VALUE/);
     await writeFile(source, JSON.stringify({ mcpServers: { api: { command: "node" } } }));
     const noApproval = spawnSync(process.execPath, [cli.pathname, "setup", "--source", source], { encoding: "utf8", env: { ...process.env, HOME: home, XDG_CONFIG_HOME: join(home, "config") } });
     assert.match(noApproval.stderr, /--allow-read SERVER:TOOL/);

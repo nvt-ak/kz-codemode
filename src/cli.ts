@@ -3,7 +3,7 @@ import { loadConfig } from "./config.js";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { readFile } from "node:fs/promises";
-import { discoverSources, DiscoveryError } from "./managed-sources.js";
+import { inventorySources, DiscoveryError } from "./managed-sources.js";
 import { ManagedError } from "./managed-error.js";
 import {
   parseAuthConfig,
@@ -69,7 +69,7 @@ async function main(args: string[]) {
         throw new Error(
           "Auth selector requires --auth-config, --source, --scope and --server",
         );
-      const discovery = await discoverSources(homedir(), projects, true, [
+      const discovery = await inventorySources(homedir(), projects, [
         source,
       ]);
       const realSource = discovery.sources[0].real;
@@ -151,6 +151,7 @@ Commands:
   setup
     [--dry-run] [--force] [--acknowledge-closed-writers]
     [--source PATH]... [--project PATH]... [--auth-config PATH]
+    [--migrate-server NAME_OR_JSON]...
     [--port PORT] [--discovery-timeout-ms MS]
     [--allow-read SERVER:TOOL]... [--read-probe JSON]...
 

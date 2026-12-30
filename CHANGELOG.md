@@ -2,6 +2,18 @@
 
 User-visible changes are recorded here by release. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.1.3] - 2026-12-30
+
+### Added
+
+- Choose individual MCP servers to migrate during interactive setup or with repeatable `--migrate-server` arguments. Dry-run previews identify servers kept native and why.
+
+### Fixed
+
+- Preserve unsupported and disabled native servers, unrelated JSON and Codex TOML settings, and existing gateway entries during selective migration.
+- Reject active migration reselection and precision-changing JSON edits before updating provider files, manifests or backups, including forced dry-run setup.
+- Keep OAuth resource query parameters out of setup previews and escape server names in warnings.
+
 ## [0.1.2] - 2026-12-30
 
 ### Added

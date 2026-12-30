@@ -17,6 +17,7 @@ import { readdirSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
+import { isDeepStrictEqual } from "node:util";
 import { pickScopes, type PickerSelections } from "./managed-picker.js";
 import {
   Client,
@@ -29,8 +30,9 @@ import { startGateway } from "./gateway.js";
 import { createPolicySnapshot } from "./policy.js";
 import { verifyIsolationProfileGate } from "./execution/profile-gate.js";
 import {
-  discoverSources,
+  inventorySources,
   DiscoveryError,
+  type Discovery,
   type Source,
 } from "./managed-sources.js";
 import {
@@ -51,6 +53,8 @@ import { ManagedError, cleanupWarning, probeError, stage, stageError } from "./m
 import {
   applyMigration,
   acceptClientMetadata,
+  readMigrationServers,
+  type MigrationServers,
   migrationState,
   recoverPreparingMigration,
   rollbackMigration,
@@ -66,6 +70,7 @@ export type SetupOptions = {
   dir: string;
   projects: string[];
   sources?: string[];
+  migrateServers?: ServerSelector[];
   approvals: Approval[];
   port: number;
   discoveryTimeoutMs?: number;
@@ -160,6 +165,27 @@ export function assertManagedStorage(home = homedir()): void {
     }
   }
 }
+type ServerIdentity = [source: string, scope: string[], server: string];
+type ServerSelector = string | ServerIdentity;
+const safeSelectorText = (value: string) => value.replace(
+  /[\u007f-\u009f\u2028-\u202e\u2066-\u2069]/g,
+  (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`,
+);
+
+function parseServerSelector(value: string): ServerSelector {
+  if (!value.startsWith("[")) return value;
+  let selector: unknown;
+  try { selector = JSON.parse(value); } catch { /* reported below */ }
+  if (
+    !Array.isArray(selector) || selector.length !== 3 ||
+    typeof selector[0] !== "string" || !selector[0] ||
+    !Array.isArray(selector[1]) || !selector[1].length ||
+    selector[1].some((part: unknown) => typeof part !== "string") ||
+    typeof selector[2] !== "string" || !selector[2]
+  ) throw new ManagedError('Expected --migrate-server NAME or JSON ["SOURCE",["SCOPE"],"NAME"]');
+  return selector as ServerIdentity;
+}
+
 function parseApproval(value: string): Approval {
   const colon = value.indexOf(":");
   if (colon < 1 || colon === value.length - 1 || value.includes("*"))
@@ -203,6 +229,7 @@ export function parseSetupArguments(
       ![
         "--project",
         "--source",
+        "--migrate-server",
         "--allow-read",
         "--port",
         "--read-probe",
@@ -216,6 +243,8 @@ export function parseSetupArguments(
     const value = args[++i];
     if (key === "--project") result.projects.push(resolve(value));
     if (key === "--source") result.sources!.push(resolve(value));
+    if (key === "--migrate-server")
+      (result.migrateServers ??= []).push(parseServerSelector(value));
     if (key === "--auth-config") {
       if (result.authConfig) throw new ManagedError("Duplicate --auth-config");
       result.authConfig = resolve(value);
@@ -262,19 +291,12 @@ function makeReplacement(
   source: Source,
   endpoints: Map<Source["scopes"][number], ScopePlan>,
 ): string {
+  if (source.unsafeJsonNumber)
+    throw new DiscoveryError("Cannot safely rewrite JSON numeric values without losing precision; keep this source native or use exactly representable numbers", { path: source.path });
   for (const scope of source.scopes) {
     const endpoint = endpoints.get(scope);
     if (!endpoint) continue;
-    for (const [name, value] of Object.entries(scope.entries)) {
-      if (
-        value &&
-        typeof value === "object" &&
-        !Array.isArray(value) &&
-        (value as Record<string, unknown>).enabled === false
-      )
-        continue;
-      delete scope.entries[name];
-    }
+    for (const name of Object.keys(scope.servers)) delete scope.entries[name];
     const url = `http://127.0.0.1:${endpoint.port}/mcp`;
     const headers = { Authorization: `Bearer ${endpoint.providerToken}` };
     scope.entries["kz-codemode"] =
@@ -282,26 +304,64 @@ function makeReplacement(
         ? { url, http_headers: headers }
         : { type: "http", url, headers };
   }
-  return source.format === "toml"
-    ? TOML.stringify(source.root as TOML.JsonMap)
-    : JSON.stringify(source.root, null, 2) + "\n";
+  if (source.format === "json") return JSON.stringify(source.root, null, 2) + "\n";
+  const replacement = TOML.stringify(source.root as TOML.JsonMap);
+  if (!isDeepStrictEqual(TOML.parse(replacement), source.root))
+    throw new DiscoveryError("Cannot safely round-trip TOML values; keep this source native", { path: source.path });
+  return replacement;
 }
-async function makePlan(options: SetupOptions, authBindings: OAuthBinding[]) {
-  const discovered = await discoverSources(
-    options.home,
-    options.projects,
-    false,
-    options.sources,
-    !options.dryRun &&
-      !options.approvals.length &&
-      !!process.stdin.isTTY &&
-      !!process.stdout.isTTY,
-  );
-  const enabledScopes = discovered.sources.flatMap((source) =>
-    source.scopes
-      .filter((scope) => Object.keys(scope.servers).length)
-      .map((scope) => ({ source, scope })),
-  );
+type InventoryEntry = {
+  scope: Source["scopes"][number];
+  name: string;
+  id: string;
+  reason?: string;
+};
+
+function inventoryEntries(discovery: Discovery): InventoryEntry[] {
+  return discovery.sources.flatMap((source) => source.scopes.flatMap((scope) =>
+    Object.keys(scope.entries).map((name) => ({
+      scope, name,
+      id: JSON.stringify([source.real, scope.path, name] satisfies ServerIdentity),
+      reason: scope.retained.get(name) ?? (Object.hasOwn(scope.entries, "kz-codemode")
+        ? "scope already contains a gateway or reserved gateway name"
+        : undefined),
+    })),
+  ));
+}
+
+async function resolveSelections(selectors: ServerSelector[], entries: { id: string; name: string }[]) {
+  const selected = new Set<string>();
+  for (const selector of selectors) {
+    let id: string | undefined;
+    if (typeof selector !== "string") {
+      const [path, scope, name] = selector;
+      const real = await realpath(path).catch(() => undefined);
+      if (real) id = JSON.stringify([real, scope, name]);
+    }
+    const matches = entries.filter((entry) => typeof selector === "string"
+      ? entry.name === selector
+      : entry.id === id);
+    if (matches.length !== 1)
+      throw new ManagedError(matches.length
+        ? `Ambiguous --migrate-server ${safeSelectorText(JSON.stringify(selector))}; use an exact JSON selector from --dry-run`
+        : `Unknown --migrate-server ${safeSelectorText(JSON.stringify(selector))}; inspect --dry-run`);
+    if (selected.has(matches[0].id))
+      throw new ManagedError(`Duplicate --migrate-server ${safeSelectorText(matches[0].id)}`);
+    selected.add(matches[0].id);
+  }
+  return selected;
+}
+
+function reportEntries(entries: InventoryEntry[], selected: ReadonlySet<string>) {
+  for (const entry of entries)
+    console.log(selected.has(entry.id)
+      ? `Migrate ${safeSelectorText(entry.id)}`
+      : `Retain ${safeSelectorText(entry.id)}: ${safeSelectorText(entry.reason ?? "not selected")}`);
+  if (entries.some((entry) => !selected.has(entry.id) && entry.name !== "kz-codemode"))
+    console.log("Retained native MCP servers are not governed by the gateway allowlist or audit.");
+}
+
+function validateListeners(options: SetupOptions, enabledScopes: { scope: Source["scopes"][number] }[]) {
   if (options.port + enabledScopes.length - 1 > 65535)
     throw new Error("Not enough ports for managed provider scopes");
   for (const spec of enabledScopes.flatMap(({ scope }) =>
@@ -318,24 +378,91 @@ async function makePlan(options: SetupOptions, authBindings: OAuthBinding[]) {
       )
         throw new Error("Upstream points to the managed gateway listener");
     }
-  const allow = options.approvals;
-  for (const approval of allow)
-    if (!discovered.servers[approval.server])
-      throw new Error(`Unknown approved server: ${approval.server}`);
-  let interactive: PickerSelections | undefined;
-  if (!allow.length && !options.dryRun) {
-    if (!process.stdin.isTTY || !process.stdout.isTTY)
-      throw new ManagedError(
-        "Supply at least one explicitly approved read capability with --allow-read SERVER:TOOL",
-      );
-    interactive = await pickScopes(
-      enabledScopes,
-      authBindings,
-      options.discoveryTimeoutMs,
-    );
+}
+
+async function reportActiveSelection(options: SetupOptions, current: Discovery) {
+  const previous = await readMigrationServers(options.dir);
+  const inventory = inventoryEntries(current);
+  const migrated = new Set(previous?.migrated);
+  const retained = new Set(previous?.retained);
+  if (options.migrateServers?.length) {
+    const original = [...migrated].map((id) => ({ id, name: (JSON.parse(id) as ServerIdentity)[2] }));
+    const selected = await resolveSelections(options.migrateServers, [...original, ...inventory]);
+    if (selected.size !== migrated.size || [...selected].some((id) => !migrated.has(id)))
+      throw new ManagedError("Cannot change the server selection of an active migration. Roll back before selecting different upstreams.");
   }
-  if (!Object.keys(discovered.servers).length && !options.dryRun)
-    throw new Error("No enabled upstream servers found");
+  for (const id of migrated) console.log(`Already migrated ${safeSelectorText(id)}`);
+  reportEntries(inventory.map((entry) => !entry.reason && !retained.has(entry.id)
+    ? { ...entry, reason: "not part of the active migration" }
+    : entry), new Set());
+  if (!options.dryRun && inventory.some((entry) => !entry.reason && !retained.has(entry.id)))
+    throw new ManagedError("New upstream configurations require explicit migration planning. Roll back before migrating additional upstreams.");
+}
+
+async function makePlan(options: SetupOptions, discovered: Discovery, authBindings: OAuthBinding[]) {
+  const inventory = inventoryEntries(discovered);
+  const candidates = inventory.filter((entry) => !entry.reason);
+  const selectors = options.migrateServers ?? [];
+  let selected = selectors.length
+    ? await resolveSelections(selectors, inventory)
+    : new Set(candidates.map((entry) => entry.id));
+  for (const entry of inventory)
+    if (selected.has(entry.id) && entry.reason)
+      throw new ManagedError(`Cannot migrate ${safeSelectorText(entry.id)}: ${safeSelectorText(entry.reason)}; keep it native or change its client configuration`);
+
+  const allow = options.approvals;
+  const interactiveMode = !allow.length && !options.dryRun && process.stdin.isTTY && process.stdout.isTTY;
+  const scopes = discovered.sources.flatMap((source) => source.scopes.map((scope) => ({ source, scope })));
+  const finalizeSelection = async () => {
+    reportEntries(inventory, selected);
+    if (!selected.size && !options.dryRun)
+      throw new ManagedError("No compatible upstream servers selected; provider files unchanged. Inspect --dry-run.");
+    for (const entry of inventory)
+      if (!selected.has(entry.id)) delete entry.scope.servers[entry.name];
+    const enabled = scopes.filter(({ scope }) => Object.keys(scope.servers).length);
+    validateListeners(options, enabled);
+    for (const binding of authBindings)
+      if (!selected.has(JSON.stringify([binding.source, binding.scope, binding.server])))
+        throw new ManagedError(`OAuth mapping targets an upstream not selected for migration: ${JSON.stringify([binding.source, binding.scope, binding.server])}`);
+    await verifyOAuthLogin(options, authBindings);
+    return enabled;
+  };
+  let enabledScopes: typeof scopes = [];
+  let interactive: PickerSelections | undefined;
+  if (interactiveMode && !selectors.length && candidates.length) {
+    interactive = await pickScopes([], authBindings, options.discoveryTimeoutMs, undefined, async (ask) => {
+      for (const entry of inventory)
+        if (entry.reason) console.log(`Retain ${safeSelectorText(entry.id)}: ${safeSelectorText(entry.reason)}`);
+      for (const [index, entry] of candidates.entries()) console.log(`${index + 1}. ${safeSelectorText(entry.id)}`);
+      for (;;) {
+        const answer = (await ask("Migrate which servers? Enter all, none, or comma-separated numbers: ")).trim();
+        if (answer === "all") break;
+        if (answer === "none") { selected.clear(); break; }
+        const numbers = answer.split(",").map((item) => item.trim());
+        if (numbers.every((item) => /^\d+$/.test(item) && candidates[Number(item) - 1])) {
+          selected = new Set(numbers.map((item) => candidates[Number(item) - 1].id));
+          break;
+        }
+        console.log("Enter all, none, or listed numbers.");
+      }
+      enabledScopes = await finalizeSelection();
+      return enabledScopes;
+    });
+  } else {
+    enabledScopes = await finalizeSelection();
+    if (interactiveMode)
+      interactive = await pickScopes(enabledScopes, authBindings, options.discoveryTimeoutMs);
+  }
+  if (!allow.length && !options.dryRun && !interactive)
+    throw new ManagedError("Supply at least one explicitly approved read capability with --allow-read SERVER:TOOL");
+  for (const approval of allow) {
+    const specs = enabledScopes.flatMap(({ scope }) => Object.hasOwn(scope.servers, approval.server)
+      ? [scope.servers[approval.server]] : []);
+    if (!specs.length)
+      throw new ManagedError(`Unknown approved server among selected upstreams: ${JSON.stringify(approval.server)}`);
+    if (specs.some((spec) => !isDeepStrictEqual(spec, specs[0])))
+      throw new ManagedError(`Conflicting server name ${JSON.stringify(approval.server)}; select an exact scope with --migrate-server or use the interactive picker`);
+  }
   if (!options.dryRun && !options.acknowledgeWriters && !interactive)
     throw new ManagedError(
       "Close providers and editors, then pass --acknowledge-closed-writers; noncooperating writers can overwrite changes",
@@ -411,7 +538,7 @@ async function makePlan(options: SetupOptions, authBindings: OAuthBinding[]) {
   }
   const entries: MigrationEntry[] = [];
   for (const source of discovered.sources) {
-    if (!source.scopes.length) continue;
+    if (!source.scopes.some((scope) => endpoints.has(scope))) continue;
     const info = await lstat(source.path);
     if (!info.isFile() || info.isSymbolicLink())
       throw new Error(`Cannot migrate non-regular file: ${source.path}`);
@@ -424,13 +551,16 @@ async function makePlan(options: SetupOptions, authBindings: OAuthBinding[]) {
         mode: info.mode & 0o777,
       });
   }
-  if (!entries.length && !options.dryRun)
-    throw new Error("No provider configurations to migrate");
-  entries.push(
+  const providerCount = entries.length;
+  if (providerCount) entries.push(
     ...await planInstructions(options.projects.length ? options.projects : [process.cwd()]),
   );
   return {
-    config: { servers: discovered.servers, policy: { allow } },
+    providerCount,
+    servers: {
+      migrated: [...selected],
+      retained: inventory.filter((entry) => !selected.has(entry.id)).map((entry) => entry.id),
+    } satisfies MigrationServers,
     scopes: [...endpoints.values()],
     entries,
     warnings: discovered.warnings,
@@ -835,6 +965,37 @@ async function stopScopes(
   }
   return stopped;
 }
+async function verifyOAuthLogin(options: SetupOptions, bindings: OAuthBinding[]) {
+  for (const binding of bindings) {
+    if (options.dryRun) {
+      console.log(`OAuth mapping: ${safeSelectorText(JSON.stringify([binding.source, binding.scope, binding.server]))}`);
+      continue;
+    }
+    const identity = storeForBinding(binding, options.home);
+    try {
+      await lstat(identity.directory);
+      const store = await OAuthStore.open(
+        identity.directory, identity.resource, identity.scope, identity.profile, identity.trustedOrigins,
+      );
+      const provider = await StoredOAuthProvider.create(store, {
+        redirectUrl: "http://127.0.0.1/callback",
+        onAuthorization: () => { throw new Error("Interactive authorization forbidden"); },
+      });
+      if (await provider.tokens()) continue;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+    const selector = [
+      "kz-codemode", "auth", "login", "--auth-config", options.authConfig,
+      "--source", binding.source, "--scope", JSON.stringify(binding.scope),
+      "--server", binding.server, ...options.projects.flatMap((project) => ["--project", project]),
+    ];
+    throw new ManagedError(
+      `OAuth login required; run with argument array: ${JSON.stringify(selector).replace(/[\u007f-\u009f\u2028\u2029]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`)}`,
+    );
+  }
+}
+
 export async function setup(
   options: SetupOptions,
   seam: SetupSeam = production,
@@ -875,64 +1036,12 @@ export async function setup(
     mapping = parseAuthConfig(await readFile(options.authConfig, "utf8"));
     authBindings = await resolvePersistedOAuthBindings(
       mapping,
-      await discoverSources(
-        options.home,
-        options.projects,
-        true,
-        options.sources,
-        !options.dryRun &&
-          !options.approvals.length &&
-          !!process.stdin.isTTY &&
-          !!process.stdout.isTTY,
-      ),
+      await inventorySources(options.home, options.projects, options.sources),
       options.dir,
     );
-    for (const binding of authBindings) {
-      const selector = [
-        "kz-codemode",
-        "auth",
-        "login",
-        "--auth-config",
-        options.authConfig,
-        "--source",
-        binding.source,
-        "--scope",
-        JSON.stringify(binding.scope),
-        "--server",
-        binding.server,
-        ...options.projects.flatMap((project) => ["--project", project]),
-      ];
-      if (options.dryRun) {
-        console.log(`OAuth mapping: ${JSON.stringify(binding)}`);
-        continue;
-      }
-      const identity = storeForBinding(binding, options.home);
-      let present = false;
-      try {
-        await lstat(identity.directory);
-        const store = await OAuthStore.open(
-          identity.directory,
-          identity.resource,
-          identity.scope,
-          identity.profile,
-          identity.trustedOrigins,
-        );
-        const provider = await StoredOAuthProvider.create(store, {
-          redirectUrl: "http://127.0.0.1/callback",
-          onAuthorization: () => {
-            throw new Error("Interactive authorization forbidden");
-          },
-        });
-        present = !!(await provider.tokens());
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-      }
-      if (!present)
-        throw new ManagedError(
-          `OAuth login required; run with argument array: ${JSON.stringify(selector).replace(/[\u007f-\u009f\u2028\u2029]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`)}`,
-        );
-    }
   }
+  if (existing) await verifyOAuthLogin(options, authBindings);
+
   if (
     existing &&
     (await migrationState(options.dir)) === "preparing" &&
@@ -971,44 +1080,27 @@ export async function setup(
   }
   if (existing) {
     if (options.dryRun) {
-      const selected = options.sources?.length
-        ? (
-            await discoverSources(
-              options.home,
-              options.projects,
-              true,
-              options.sources,
-            )
-          ).sources.map((source) => source.real)
-        : undefined;
-      if (options.force)
-        await acceptClientMetadata(options.dir, selected, true);
-      if (!options.force) await verifyActiveMigration(options.dir, selected);
+      const current = await inventorySources(options.home, options.projects, options.sources);
+      if (options.force) await acceptClientMetadata(options.dir, selected, true);
+      else await verifyActiveMigration(options.dir, selected);
+      await reportActiveSelection(options, current);
       console.log(
         "Dry run: existing managed migration verified; no changes made.",
       );
       return;
     }
     await withMigrationLock(options.dir, async () => {
-      const current = await discoverSources(
-        options.home,
-        options.projects,
-        true,
-        options.sources,
-      );
-      const selectedSources = options.sources?.length
-        ? current.sources.map((source) => source.real)
-        : undefined;
+      const current = await inventorySources(options.home, options.projects, options.sources);
       if (options.force) {
         if (!options.acknowledgeWriters)
           throw new ManagedError("--force requires --acknowledge-closed-writers");
-        await acceptClientMetadata(options.dir, selectedSources);
+        await acceptClientMetadata(options.dir, selected, true);
+      } else await verifyActiveMigration(options.dir, selected);
+      await reportActiveSelection(options, current);
+      if (options.force) {
+        await acceptClientMetadata(options.dir, selected);
+        await verifyActiveMigration(options.dir, selected);
       }
-      await verifyActiveMigration(options.dir, selectedSources);
-      if (Object.keys(current.servers).length)
-        throw new Error(
-          "New upstream configurations require explicit migration planning",
-        );
       if (seam.ensure) await seam.ensure(options.dir);
       else
         for (const scope of await scopeDirectories(options.dir))
@@ -1020,36 +1112,41 @@ export async function setup(
       : "Managed setup already active; no changes made.");
     return;
   }
-  if (!options.dryRun) {
-    await withMigrationLock(options.dir, async () => {
-      const marker = join(options.dir, "preparation.json");
-      try {
-        await lstat(marker);
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
-        throw error;
-      }
-      await stopScopes(options.dir, seam.stop);
-      for (const name of [
-        "runtime.json",
-        "gateway.yaml",
-        "runtime",
-        "backups",
-        "scopes",
-      ])
-        await rm(join(options.dir, name), { recursive: true, force: true });
-      await rm(marker, { force: true });
-    });
-  }
-  const plan = await makePlan(options, authBindings);
+  const plan = await makePlan(
+    options,
+    await inventorySources(options.home, options.projects, options.sources),
+    authBindings,
+  );
   for (const warning of plan.warnings) console.error(warning);
   if (options.dryRun) {
     console.log(
-      `Dry run: ${plan.entries.length} provider file(s), ${Object.keys(plan.config.servers).length} upstream(s); no changes made.`,
+      `Dry run: ${plan.providerCount} provider file(s), ${plan.servers.migrated.length} upstream(s); no changes made.`,
     );
     return;
   }
   await withMigrationLock(options.dir, async () => {
+    // Never recover a preparation belonging to a different, now-active setup.
+    let hasManifest = true;
+    try { await lstat(join(options.dir, "manifest.json")); }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      hasManifest = false;
+    }
+    if (!hasManifest) {
+      const marker = join(options.dir, "preparation.json");
+      let hasPreparation = true;
+      try { await lstat(marker); }
+      catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+        hasPreparation = false;
+      }
+      if (hasPreparation) {
+        await stopScopes(options.dir, seam.stop);
+        for (const name of ["runtime.json", "gateway.yaml", "runtime", "backups", "scopes"])
+          await rm(join(options.dir, name), { recursive: true, force: true });
+        await rm(marker, { force: true });
+      }
+    }
     for (const path of [
       "manifest.json",
       "runtime.json",
@@ -1121,6 +1218,7 @@ export async function setup(
         seam.beforeCompare,
         seam.replace,
         plan.selection,
+        plan.servers,
       ));
       if (seam.check || seam === production) {
         try {

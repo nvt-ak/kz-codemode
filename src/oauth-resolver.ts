@@ -167,7 +167,7 @@ export async function resolvePersistedOAuthBindings(
       const scopes = sources[0].scopes.filter(
         (scope) => JSON.stringify(scope.path) === JSON.stringify(entry.scope),
       );
-      if (scopes.length !== 1 || Object.hasOwn(scopes[0].servers, entry.server))
+      if (scopes.length !== 1 || Object.hasOwn(scopes[0].entries, entry.server))
         throw originalError;
       if (!Object.hasOwn(scopes[0].entries, "kz-codemode")) throw originalError;
     }

@@ -11,10 +11,10 @@ This is a local tool, not a production security boundary. Use trusted clients an
 
 Requires Node.js 22+ and npm. Installing the native `fs-ext` dependency may require a C/C++ toolchain and Python. Managed setup and optional JavaScript execution also need Docker on a [supported host](docs/security-model.md).
 
-**From GitHub Releases:** Download `nvt-ak-kz-codemode-0.1.2.tgz` from the [release](https://github.com/nvt-ak/kz-codemode/releases/tag/v0.1.2), then run this from the download directory:
+**From GitHub Releases:** Download `nvt-ak-kz-codemode-0.1.3.tgz` from the [release](https://github.com/nvt-ak/kz-codemode/releases/tag/v0.1.3), then run this from the download directory:
 
 ```sh
-npm install -g ./nvt-ak-kz-codemode-0.1.2.tgz
+npm install -g ./nvt-ak-kz-codemode-0.1.3.tgz
 kz-codemode --help
 ```
 
@@ -26,7 +26,7 @@ kz-codemode --help
 ```
 
 ```sh
-npm install -g @nvt-ak/kz-codemode@0.1.2
+npm install -g @nvt-ak/kz-codemode@0.1.3
 kz-codemode --help
 ```
 
@@ -49,7 +49,13 @@ Reopen your MCP client after setup. Setup preserves disabled entries and unrelat
 
 Existing installations in `~/Library/Application Support/kz-codemode`, `~/.config/kz-codemode`, or `$XDG_CONFIG_HOME/kz-codemode` are not moved automatically. If any of these legacy directories contains data, managed commands stop rather than start a duplicate installation. Keep the previous CLI available: close clients, use that CLI to run `rollback`, and archive the legacy managed directory outside its old location. Then run `setup` with the new CLI. Keep the archive until the new installation is verified. If rollback reports conflicts, resolve them before continuing. Do not simply move the old managed directory: its files contain absolute paths. An existing `~/.kz-codemode/oauth/` directory is preserved.
 
-To target specific files instead of using automatic discovery, repeat `--source PATH`. Use `--project PATH` to add project directories when discovering configurations. For automation, pass explicit approvals instead of using the interactive picker:
+To target specific files instead of using automatic discovery, repeat `--source PATH`. Use `--project PATH` to add project directories when discovering configurations.
+
+The interactive picker asks which compatible servers to migrate **before** starting any MCP connections. `--dry-run` lists servers to migrate and servers to retain, with reasons. Unsupported entries (such as Codex `node_repl` with `env_vars` or `startup_timeout_sec`) stay in the client unchanged. A scope that already contains a `kz-codemode` entry is not rewritten. Retained native servers are **outside the gateway allowlist and audit**; client controls still apply.
+
+For automation, repeat `--migrate-server NAME` to migrate only those servers. If a name appears in more than one scope, copy the JSON selector from `--dry-run`, for example `--migrate-server '["/absolute/path/config.toml",["mcp_servers"],"example"]'`. This checks configuration compatibility, not whether an upstream will work at runtime. To change the server selection of an active migration, roll it back first.
+
+Pass explicit approvals and a probe for each migrating scope instead of using the interactive picker:
 
 ```sh
 kz-codemode setup --source "$HOME/.omp/agent/mcp.json" \

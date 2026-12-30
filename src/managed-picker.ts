@@ -115,6 +115,7 @@ export async function pickScopes(
   bindings: OAuthBinding[],
   discoveryTimeoutMs?: number,
   progress: DiscoveryProgress = terminalProgress,
+  selectScopes?: (ask: (message: string) => Promise<string>) => Promise<Scope[]>,
 ): Promise<PickerSelections> {
   let hidden = false;
   const output = new Writable({
@@ -195,6 +196,7 @@ export async function pickScopes(
     if (answer.trim().toLowerCase() !== "yes") throw new PickerCancelled();
   };
   try {
+    if (selectScopes) scopes = await selectScopes(ask);
     await confirm(
       "Connect to configured MCP servers to discover tools? Stdio servers execute configured commands; no tools will be called during discovery.",
     );
@@ -449,7 +451,7 @@ export async function pickScopes(
         console.log(`  ${safe(approval.server)} / ${safe(approval.tool)}`);
     }
     console.log(
-      "Only selected tools are accessible. Restart providers after setup.",
+      "Only selected tools are accessible through the gateway. Restart providers after setup.",
     );
     await confirm(
       "Close all providers, editors and other configuration writers before cutover. Confirm they are closed and approve migration.",

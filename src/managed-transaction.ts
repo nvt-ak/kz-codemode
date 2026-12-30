@@ -14,6 +14,7 @@ import {
 import { dirname, join } from "node:path";
 import { withManagedLock } from "./managed-lock.js";
 import { ManagedError } from "./managed-error.js";
+import { parseJsonWithNumberCheck } from "./json-numbers.js";
 
 const hash = (data: string) => createHash("sha256").update(data).digest("hex");
 export type MigrationEntry = {
@@ -33,11 +34,13 @@ type SavedEntry = {
   created?: boolean;
   metadataBaseline?: string;
 };
+export type MigrationServers = { migrated: string[]; retained: string[] };
 type Manifest = {
   version: 1;
   state: "preparing" | "active" | "rolled-back";
   entries: SavedEntry[];
   selection?: string[];
+  servers?: MigrationServers;
 };
 
 async function atomic(
@@ -123,6 +126,7 @@ export async function applyMigration(
   beforeCompare?: (index: number) => Promise<void>,
   replace = rename,
   selection?: string[],
+  servers?: MigrationServers,
 ): Promise<void> {
   if (new Set(inputs.map((entry) => entry.path)).size !== inputs.length)
     throw new Error("Duplicate migration path");
@@ -149,6 +153,7 @@ export async function applyMigration(
     state: "preparing",
     entries,
     ...(selection ? { selection } : {}),
+    ...(servers ? { servers } : {}),
   };
   await manifestWrite(dir, manifest);
   await mkdir(backupDir, { mode: 0o700 });
@@ -251,6 +256,10 @@ async function restore(
   manifest.state = "rolled-back";
   await manifestWrite(dir, manifest);
 }
+export async function readMigrationServers(dir: string): Promise<MigrationServers | undefined> {
+  return (await manifestRead(dir)).servers;
+}
+
 export async function migrationState(dir: string) {
   return (await manifestRead(dir)).state;
 }
@@ -324,23 +333,33 @@ export async function acceptClientMetadata(
     if (value === null)
       throw new ManagedError("--force cannot accept a missing provider file");
     // Instruction files and other non-provider entries remain strictly checked.
-    let root;
-    try { root = JSON.parse(value); } catch {
-      if (hash(value) === entry.after) continue;
+    const unchanged = hash(value) === entry.after;
+    let parsed: unknown;
+    let unsafeJsonNumber = false;
+    try {
+      if (unchanged) parsed = JSON.parse(value);
+      else ({ value: parsed, unsafeJsonNumber } = parseJsonWithNumberCheck(value));
+    } catch {
+      if (unchanged) continue;
       throw new ManagedError("--force only accepts JSON client metadata changes");
     }
-    if (!root || typeof root !== "object" || Array.isArray(root) ||
-        !root.mcpServers?.["kz-codemode"]) {
-      if (hash(value) === entry.after) continue;
+    if (unsafeJsonNumber)
+      throw new ManagedError("--force cannot accept JSON numeric values that would lose precision; restore non-metadata changes before retrying");
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) ||
+        !("mcpServers" in parsed) || !parsed.mcpServers ||
+        typeof parsed.mcpServers !== "object" || !("kz-codemode" in parsed.mcpServers) ||
+        !parsed.mcpServers["kz-codemode"]) {
+      if (unchanged) continue;
       throw new ManagedError("--force cannot accept changed gateway configuration");
     }
+    const root: typeof parsed & { disabledServers?: unknown } = parsed;
     if (root.disabledServers !== undefined &&
         (!Array.isArray(root.disabledServers) ||
          root.disabledServers.some((name: unknown) => typeof name !== "string")))
       throw new ManagedError("Invalid disabledServers metadata");
     if (root.disabledServers?.includes("kz-codemode"))
       throw new ManagedError("kz-codemode is disabled; --force will not enable it");
-    if (hash(value) === entry.after) continue;
+    if (unchanged) continue;
     delete root.disabledServers;
     const baseline = hash(JSON.stringify(root, null, 2) + "\n");
     if (baseline !== (entry.metadataBaseline ?? entry.after))
