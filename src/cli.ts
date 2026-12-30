@@ -18,6 +18,7 @@ import { launchManager } from "./manager.js";
 import {
   doctor,
   managedDirectory,
+  assertManagedStorage,
   parseSetupArguments,
   restart,
   rollback,
@@ -27,6 +28,10 @@ import {
 } from "./managed-setup.js";
 
 async function main(args: string[]) {
+  if (["manage", "update", "status", "doctor", "restart", "rollback"].includes(args[0]) && args.length !== 1)
+    throw new ManagedError("Unexpected options");
+  if (["setup", "manage", "update", "status", "doctor", "restart", "rollback"].includes(args[0]))
+    assertManagedStorage();
   if (args[0] === "auth") {
     if (!["login", "status", "logout"].includes(args[1]))
       throw new Error("Invalid auth arguments");
@@ -144,13 +149,14 @@ Commands:
        [--project PATH]...
 
   setup
-    [--dry-run] [--acknowledge-closed-writers]
+    [--dry-run] [--force] [--acknowledge-closed-writers]
     [--source PATH]... [--project PATH]... [--auth-config PATH]
     [--port PORT] [--discovery-timeout-ms MS]
     [--allow-read SERVER:TOOL]... [--read-probe JSON]...
 
   update
   manage
+  status
   doctor
   restart
   rollback
@@ -176,9 +182,9 @@ Commands:
     await update(managedDirectory());
     return;
   }
-  if (args[0] === "doctor" || args[0] === "restart" || args[0] === "rollback") {
-    if (args.length !== 1) throw new Error("Unexpected options");
-    if (args[0] === "doctor") await doctor(managedDirectory());
+  if (args[0] === "status" || args[0] === "doctor" || args[0] === "restart" || args[0] === "rollback") {
+    if (args.length !== 1) throw new ManagedError("Unexpected options");
+    if (args[0] === "status" || args[0] === "doctor") await doctor(managedDirectory());
     else if (args[0] === "restart") await restart(managedDirectory());
     else await rollback(managedDirectory());
     return;
@@ -265,6 +271,7 @@ main(process.argv.slice(2)).catch((error: unknown) => {
     process.argv[2] === "setup" ||
     process.argv[2] === "manage" ||
     process.argv[2] === "doctor" ||
+    process.argv[2] === "status" ||
     process.argv[2] === "restart" ||
     process.argv[2] === "rollback"
   ) {

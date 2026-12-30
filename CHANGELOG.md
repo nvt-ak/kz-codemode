@@ -2,6 +2,18 @@
 
 User-visible changes are recorded here by release. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.1.2] - 2026-12-30
+
+### Added
+
+- Add `kz-codemode restart` to restart managed gateways and report their health.
+
+### Fixed
+
+- Store managed installations under `~/.kz-codemode/` on every platform and stop when a legacy installation needs manual migration.
+- Allow forced setup to accept JSON formatting and `disabledServers` changes without accepting upstream configuration edits or losing the original rollback state.
+- Keep `status` read-only and separate gateway health reporting from upstream diagnostics.
+
 ## [0.1.1] - 2026-12-29
 
 ### Fixed

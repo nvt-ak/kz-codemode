@@ -31,6 +31,7 @@ type SavedEntry = {
   mode: number;
   intent?: boolean;
   created?: boolean;
+  metadataBaseline?: string;
 };
 type Manifest = {
   version: 1;
@@ -303,6 +304,63 @@ export async function verifyActiveMigration(
     if (value === null || hash(value) !== entry.after)
       throw new ManagedError("Managed provider configuration changed or is missing");
   }
+}
+
+/** Caller owns the migration lock. Only client disabledServers metadata may drift. */
+export async function acceptClientMetadata(
+  dir: string,
+  selected?: string[],
+  dryRun = false,
+): Promise<void> {
+  const manifestPath = join(dir, "manifest.json");
+  const originalManifest = await readFile(manifestPath, "utf8");
+  const manifest = await manifestRead(dir);
+  if (manifest.state !== "active")
+    throw new ManagedError("--force requires an active migration");
+  await verifySelection(manifest, selected);
+  const snapshots: { entry: SavedEntry; value: string }[] = [];
+  for (const entry of manifest.entries) {
+    const value = await current(entry.path);
+    if (value === null)
+      throw new ManagedError("--force cannot accept a missing provider file");
+    // Instruction files and other non-provider entries remain strictly checked.
+    let root;
+    try { root = JSON.parse(value); } catch {
+      if (hash(value) === entry.after) continue;
+      throw new ManagedError("--force only accepts JSON client metadata changes");
+    }
+    if (!root || typeof root !== "object" || Array.isArray(root) ||
+        !root.mcpServers?.["kz-codemode"]) {
+      if (hash(value) === entry.after) continue;
+      throw new ManagedError("--force cannot accept changed gateway configuration");
+    }
+    if (root.disabledServers !== undefined &&
+        (!Array.isArray(root.disabledServers) ||
+         root.disabledServers.some((name: unknown) => typeof name !== "string")))
+      throw new ManagedError("Invalid disabledServers metadata");
+    if (root.disabledServers?.includes("kz-codemode"))
+      throw new ManagedError("kz-codemode is disabled; --force will not enable it");
+    if (hash(value) === entry.after) continue;
+    delete root.disabledServers;
+    const baseline = hash(JSON.stringify(root, null, 2) + "\n");
+    if (baseline !== (entry.metadataBaseline ?? entry.after))
+      throw new ManagedError("--force refuses changes outside disabledServers metadata");
+    entry.metadataBaseline = baseline;
+    snapshots.push({ entry, value });
+  }
+  if (dryRun || !snapshots.length) return;
+  const backupDir = join(dir, "backups", `checksum-${randomUUID()}`);
+  await mkdir(backupDir, { recursive: true, mode: 0o700 });
+  await atomic(join(backupDir, "manifest.json"), originalManifest, 0o600);
+  for (const [index, { entry, value }] of snapshots.entries()) {
+    await atomic(join(backupDir, `${index}.bak`), value, 0o600);
+    entry.after = hash(value);
+  }
+  for (const { entry, value } of snapshots) {
+    if (await current(entry.path) !== value)
+      throw new ManagedError("Concurrent provider edit; checksum was not updated");
+  }
+  await atomic(manifestPath, JSON.stringify(manifest), 0o600, originalManifest);
 }
 
 export async function rollbackMigration(

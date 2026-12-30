@@ -11,10 +11,10 @@ This is a local tool, not a production security boundary. Use trusted clients an
 
 Requires Node.js 22+ and npm. Installing the native `fs-ext` dependency may require a C/C++ toolchain and Python. Managed setup and optional JavaScript execution also need Docker on a [supported host](docs/security-model.md).
 
-**From GitHub Releases:** Download `nvt-ak-kz-codemode-0.1.1.tgz` from the [release](https://github.com/nvt-ak/kz-codemode/releases/tag/v0.1.1), then run this from the download directory:
+**From GitHub Releases:** Download `nvt-ak-kz-codemode-0.1.2.tgz` from the [release](https://github.com/nvt-ak/kz-codemode/releases/tag/v0.1.2), then run this from the download directory:
 
 ```sh
-npm install -g ./nvt-ak-kz-codemode-0.1.1.tgz
+npm install -g ./nvt-ak-kz-codemode-0.1.2.tgz
 kz-codemode --help
 ```
 
@@ -26,7 +26,7 @@ kz-codemode --help
 ```
 
 ```sh
-npm install -g @nvt-ak/kz-codemode@0.1.1
+npm install -g @nvt-ak/kz-codemode@0.1.2
 kz-codemode --help
 ```
 
@@ -45,7 +45,9 @@ kz-codemode setup
 kz-codemode doctor
 ```
 
-Reopen your MCP client after setup. Setup preserves disabled entries and unrelated settings. It creates a separate gateway and credential for each provider/project scope and adds a managed usage block to project `AGENTS.md` and `CLAUDE.md`. Backups and credentials are stored in a private managed directory; do not share it.
+Reopen your MCP client after setup. Setup preserves disabled entries and unrelated settings. It creates a separate gateway and credential for each provider/project scope and adds a managed usage block to project `AGENTS.md` and `CLAUDE.md`. Runtime releases, upstream configuration, policy, OAuth credentials, manifests and backups are stored under `~/.kz-codemode/` on every platform; do not share this private directory. Client connection files, such as `~/.omp/agent/mcp.json`, stay where their clients require them.
+
+Existing installations in `~/Library/Application Support/kz-codemode`, `~/.config/kz-codemode`, or `$XDG_CONFIG_HOME/kz-codemode` are not moved automatically. If any of these legacy directories contains data, managed commands stop rather than start a duplicate installation. Keep the previous CLI available: close clients, use that CLI to run `rollback`, and archive the legacy managed directory outside its old location. Then run `setup` with the new CLI. Keep the archive until the new installation is verified. If rollback reports conflicts, resolve them before continuing. Do not simply move the old managed directory: its files contain absolute paths. An existing `~/.kz-codemode/oauth/` directory is preserved.
 
 To target specific files instead of using automatic discovery, repeat `--source PATH`. Use `--project PATH` to add project directories when discovering configurations. For automation, pass explicit approvals instead of using the interactive picker:
 
@@ -55,6 +57,8 @@ kz-codemode setup --source "$HOME/.omp/agent/mcp.json" \
   --allow-read example:read_document \
   --read-probe '{"server":"example","tool":"read_document","arguments":{"id":"test"}}'
 ```
+
+For an active installation, `setup --force --source PATH --acknowledge-closed-writers` accepts changes to JSON client `disabledServers` metadata or JSON formatting without rewriting the client file. It backs up the manifest and accepted files under the managed `backups/checksum-*` directory before updating checksums. Changes to gateway credentials, endpoints, upstreams, or other settings are rejected. A disabled `kz-codemode` gateway is rejected, never automatically enabled. Close configuration writers first. Use `--dry-run --force` to validate without updating checksums. Original rollback backups remain unchanged.
 
 Replace the example server, tool and arguments with a safe probe for your configuration. Repeat `--allow-read` for each approved tool and `--read-probe` for each scope. For slow discovery, `--discovery-timeout-ms` overrides the 120-second per-server setup deadline; it does not change runtime request limits.
 
@@ -66,6 +70,7 @@ Replace the example server, tool and arguments with a safe probe for your config
 | `kz-codemode doctor` | Reports MCP client configuration and each managed gateway’s readiness separately. Exits nonzero if a check fails. Missing OAuth credentials are reported as warnings. |
 | `kz-codemode restart` | Restarts registered managed gateways using the currently installed runtime, even if client configuration has changed. Does not rediscover or rewrite client configuration. Reconnect clients afterward. |
 | `kz-codemode update` | Rolls out the newly installed CLI version to managed gateways without migrating client files again. Keeps configuration, permissions, and credentials. Reconnect clients afterward. |
+| `kz-codemode status` | Runs the same diagnostics as `doctor`: checks client configuration, gateway registration, runtime readiness and OAuth credentials without restarting gateways. Exits nonzero if a check fails. |
 | `kz-codemode rollback` | Stops managed gateways and restores backed-up originals. Close clients first; external edits are preserved as conflicts rather than overwritten. |
 
 Use **Add MCP** to add a stdio or HTTP connection. HTTP supports no authentication, custom headers, or OAuth. For OAuth, review any separately hosted authorization origins, finish sign-in, then choose **Confirm and restart scope**. Sign-in alone does not change a running gateway. New connections start with no tool grants. Pausing a server blocks new calls without deleting its grants or interrupting calls already dispatched.

@@ -13,6 +13,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { homedir, platform } from "node:os";
+import { readdirSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
@@ -49,6 +50,7 @@ import { withManagedLock } from "./managed-lock.js";
 import { ManagedError, cleanupWarning, probeError, stage, stageError } from "./managed-error.js";
 import {
   applyMigration,
+  acceptClientMetadata,
   migrationState,
   recoverPreparingMigration,
   rollbackMigration,
@@ -68,6 +70,7 @@ export type SetupOptions = {
   port: number;
   discoveryTimeoutMs?: number;
   dryRun: boolean;
+  force?: boolean;
   acknowledgeWriters: boolean;
   providerToken?: string;
   controlToken?: string;
@@ -133,9 +136,29 @@ async function writeDurable(path: string, data: string) {
 }
 
 export function managedDirectory(home = homedir()): string {
-  return platform() === "darwin"
-    ? join(home, "Library/Application Support/kz-codemode")
-    : join(process.env.XDG_CONFIG_HOME || join(home, ".config"), "kz-codemode");
+  return join(home, ".kz-codemode");
+}
+
+export function assertManagedStorage(home = homedir()): void {
+  const directory = managedDirectory(home);
+  const legacy = new Set([
+    join(home, "Library/Application Support/kz-codemode"),
+    join(home, ".config", "kz-codemode"),
+    ...(process.env.XDG_CONFIG_HOME
+      ? [join(process.env.XDG_CONFIG_HOME, "kz-codemode")]
+      : []),
+  ]);
+  legacy.delete(directory);
+  for (const path of legacy) {
+    try {
+      if (readdirSync(path).length)
+        throw new ManagedError(
+          "Legacy managed storage detected. Use the previous CLI to rollback the old installation, then archive its managed directory outside the legacy location and run setup with this CLI. Do not move managed files directly: they contain absolute paths. New storage is ~/.kz-codemode. No migration was performed.",
+        );
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+  }
 }
 function parseApproval(value: string): Approval {
   const colon = value.indexOf(":");
@@ -165,6 +188,11 @@ export function parseSetupArguments(
     if (key === "--dry-run") {
       if (result.dryRun) throw new ManagedError("Duplicate --dry-run");
       result.dryRun = true;
+      continue;
+    }
+    if (key === "--force") {
+      if (result.force) throw new ManagedError("Duplicate --force");
+      result.force = true;
       continue;
     }
     if (key === "--acknowledge-closed-writers") {
@@ -811,6 +839,7 @@ export async function setup(
   options: SetupOptions,
   seam: SetupSeam = production,
 ) {
+  if (options.dir === managedDirectory(options.home)) assertManagedStorage(options.home);
   let existing = false;
   try {
     await lstat(join(options.dir, "manifest.json"));
@@ -818,6 +847,8 @@ export async function setup(
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
   }
+  if (options.force && (!existing || await migrationState(options.dir) !== "active"))
+    throw new ManagedError("--force requires an active migration");
   const selected = options.sources?.length
     ? [
         ...new Set(
@@ -950,7 +981,9 @@ export async function setup(
             )
           ).sources.map((source) => source.real)
         : undefined;
-      await verifyActiveMigration(options.dir, selected);
+      if (options.force)
+        await acceptClientMetadata(options.dir, selected, true);
+      if (!options.force) await verifyActiveMigration(options.dir, selected);
       console.log(
         "Dry run: existing managed migration verified; no changes made.",
       );
@@ -963,12 +996,15 @@ export async function setup(
         true,
         options.sources,
       );
-      await verifyActiveMigration(
-        options.dir,
-        options.sources?.length
-          ? current.sources.map((source) => source.real)
-          : undefined,
-      );
+      const selectedSources = options.sources?.length
+        ? current.sources.map((source) => source.real)
+        : undefined;
+      if (options.force) {
+        if (!options.acknowledgeWriters)
+          throw new ManagedError("--force requires --acknowledge-closed-writers");
+        await acceptClientMetadata(options.dir, selectedSources);
+      }
+      await verifyActiveMigration(options.dir, selectedSources);
       if (Object.keys(current.servers).length)
         throw new Error(
           "New upstream configurations require explicit migration planning",
@@ -979,7 +1015,9 @@ export async function setup(
           await ensureRuntime(scope);
       await (seam.check ?? checkManaged)(options.dir);
     });
-    console.log("Managed setup already active; no changes made.");
+    console.log(options.force
+      ? "Managed setup active; client metadata checksums accepted (files preserved)."
+      : "Managed setup already active; no changes made.");
     return;
   }
   if (!options.dryRun) {

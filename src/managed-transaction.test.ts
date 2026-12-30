@@ -5,6 +5,7 @@ import {
   mkdtemp,
   mkdir,
   readFile,
+  readdir,
   realpath,
   rename,
   rm,
@@ -16,6 +17,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   applyMigration,
+  acceptClientMetadata,
+  verifyActiveMigration,
   recoverPreparingMigration,
   rollbackMigration,
   withMigrationLock,
@@ -28,6 +31,93 @@ import {
 } from "./managed-setup.js";
 import type { SetupOptions } from "./managed-setup.js";
 import type { Config } from "./config.js";
+
+for (const dryRun of [false, true]) {
+  test(`setup force accepts client metadata (dry-run=${dryRun})`, async () => {
+    const home = await mkdtemp(join(tmpdir(), "setup-force-"));
+    try {
+      const path = join(home, "mcp.json"), dir = join(home, "state");
+      const managed = JSON.stringify({ mcpServers: { "kz-codemode": {
+        type: "http", url: "http://127.0.0.1:20219/mcp", headers: { Authorization: "Bearer fixture" },
+      } } }, null, 2) + "\n";
+      await writeFile(path, "original");
+      const canonicalPath = await realpath(path);
+      await withMigrationLock(dir, () => applyMigration(dir, [
+        { path, original: "original", replacement: managed, mode: 0o600 },
+      ], undefined, undefined, undefined, [canonicalPath]));
+      const edited = JSON.stringify({ ...JSON.parse(managed), disabledServers: ["other"] });
+      await writeFile(path, edited);
+      const options = parseArguments(["--source", path, "--force", ...(dryRun ? ["--dry-run"] : [])], home);
+      options.dir = dir;
+      const seam = {
+        prepare: async () => { throw new Error("must not prepare"); },
+        stop: async () => {}, ensure: async () => {}, check: async () => {},
+      };
+      if (!dryRun) await assert.rejects(setup(options, seam), /acknowledge-closed-writers/);
+      options.acknowledgeWriters = true;
+      await setup(options, seam);
+      assert.equal(await readFile(path, "utf8"), edited);
+      if (dryRun) await assert.rejects(verifyActiveMigration(dir));
+      else await verifyActiveMigration(dir);
+    } finally { await rm(home, { recursive: true, force: true }); }
+  });
+}
+
+for (const scenario of ["metadata", "repeat", "dry-run", "endpoint", "token", "disabled", "missing", "selection", "backup"]) {
+  test(`force checksum acceptance: ${scenario}`, async () => {
+    const home = await mkdtemp(join(tmpdir(), "force-checksum-"));
+    try {
+      const dir = join(home, "state"), path = join(home, "mcp.json");
+      const root = { mcpServers: { "kz-codemode": {
+        type: "http", url: "http://127.0.0.1:20219/mcp",
+        headers: { Authorization: "Bearer fixture" },
+      } } };
+      const managed = JSON.stringify(root, null, 2) + "\n";
+      await mkdir(dir);
+      await writeFile(path, "original");
+      await withMigrationLock(dir, () => applyMigration(dir, [
+        { path, original: "original", replacement: managed, mode: 0o600 },
+      ], undefined, undefined, undefined, [path]));
+      const manifestPath = join(dir, "manifest.json");
+      const before = await readFile(manifestPath, "utf8");
+      const changed = { ...root, disabledServers: [scenario === "disabled" ? "kz-codemode" : "other"] };
+      if (scenario === "endpoint") changed.mcpServers["kz-codemode"].url = "http://localhost:9999/mcp";
+      if (scenario === "token") changed.mcpServers["kz-codemode"].headers.Authorization = "Bearer changed";
+      await writeFile(path, JSON.stringify(changed));
+      if (scenario === "missing") await rm(path);
+      const accept = () => withMigrationLock(dir, () => acceptClientMetadata(
+        dir, scenario === "selection" ? [join(home, "other")] : [path], scenario === "dry-run",
+      ));
+      if (["endpoint", "token", "disabled", "missing", "selection"].includes(scenario)) {
+        await assert.rejects(accept());
+        assert.equal(await readFile(manifestPath, "utf8"), before);
+      } else {
+        await accept();
+        if (scenario === "dry-run") {
+          assert.equal(await readFile(manifestPath, "utf8"), before);
+          await assert.rejects(verifyActiveMigration(dir));
+        } else {
+          await verifyActiveMigration(dir);
+          assert.equal(await readFile(path, "utf8"), JSON.stringify(changed));
+          if (scenario === "repeat") {
+            changed.disabledServers = ["another"];
+            await writeFile(path, JSON.stringify(changed));
+            await accept();
+            await verifyActiveMigration(dir);
+          }
+          if (scenario === "backup") {
+            const name = (await readdir(join(dir, "backups"))).find(n => n.startsWith("checksum-"))!;
+            assert.equal(await readFile(join(dir, "backups", name, "manifest.json"), "utf8"), before);
+            assert.equal(await readFile(join(dir, "backups", name, "0.bak"), "utf8"), JSON.stringify(changed));
+            assert.equal((await stat(join(dir, "backups", name, "0.bak"))).mode & 0o777, 0o600);
+          }
+          await withMigrationLock(dir, () => rollbackMigration(dir));
+          assert.equal(await readFile(path, "utf8"), "original");
+        }
+      }
+    } finally { await rm(home, { recursive: true, force: true }); }
+  });
+}
 
 function parseSetupArguments(args: string[], home?: string): SetupOptions {
   const options = parseArguments(args, home);

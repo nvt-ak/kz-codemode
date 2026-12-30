@@ -1,6 +1,6 @@
 {
   "name": "@nvt-ak/kz-codemode",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Single-user local MCP gateway with optional sandboxed Code Mode",
   "repository": {
     "type": "git",

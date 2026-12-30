@@ -108,7 +108,7 @@ test("synthetic Docker failing probe reports safe code and tears down", { skip: 
     assert.doesNotMatch(result.stdout + result.stderr, /PRIVATE_UPSTREAM_BODY/);
     assert.equal(await readFile(source, "utf8"), original);
     assert.match(await readFile(events, "utf8"), /CALL/);
-    const managed = join(home, "Library/Application Support/kz-codemode");
+    const managed = join(home, ".kz-codemode");
     await assert.rejects(readFile(join(managed, "preparation.json")), { code: "ENOENT" });
   } finally {
     async function unprotect(path: string): Promise<void> {
