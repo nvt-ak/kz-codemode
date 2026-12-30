@@ -2,3 +2,5 @@ node_modules/
 dist/
 *.local.yaml
 tmp/
+bench/
+.kz-suv-setup.json
